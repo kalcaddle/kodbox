@@ -245,3 +245,30 @@
 .dark-mode .panel-body.storage-page .io-sync-page .option .opt-body .opt-header {
     border-color: rgba(255, 255, 255, 0.1);
 }
+
+/* 任务配置dialog */
+.artDialog.store-sync-dg .item-timeFrom,
+.artDialog.store-sync-dg .item-timeTo {
+    display: none !important;
+}
+.artDialog.store-sync-dg .item-timeFrom.active,
+.artDialog.store-sync-dg .item-timeTo.active {
+    display: inline-block !important;
+}
+.artDialog.store-sync-dg .item-timeFrom .setting-content, 
+.artDialog.store-sync-dg .item-timeTo .setting-content {
+    float: none;
+    display: inline-block;
+    width: auto;
+    vertical-align: middle;
+}
+.artDialog.store-sync-dg .item-timeFrom .setting-content input, 
+.artDialog.store-sync-dg .item-timeTo .setting-content input {
+    width: 80px !important;
+}
+.artDialog.store-sync-dg .item-timeTo {
+    margin-left: -25px !important;
+}
+.artDialog.store-sync-dg .item-timeTo .setting-title {
+    display: none;
+}

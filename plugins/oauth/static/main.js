@@ -20,6 +20,8 @@ kodReady.push(function(){
 
     // 1.后台设置
     Events.bind("admin.setting.initViewBefore",function(formData, options, self){
+        // 启动快照里没有 loginConfig（插件刚启用/页面是旧的）时，不要凭空生成空字段，否则一次普通保存就会把真实勾选值覆盖成空
+        if (!_.has(G, 'system.options.loginConfig')) return;
         var loginWith = getLoginWith();
         // 无法插入到指定属性（openRegist）之前，只能在定义处加初始值
         formData.loginWith = {

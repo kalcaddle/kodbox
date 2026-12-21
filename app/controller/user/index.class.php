@@ -242,8 +242,8 @@ class userIndex extends Controller {
 
 	/**
 	 * 根据用户名密码获取用户信息
-	 * @param [type] $name
-	 * @param [type] $password
+	 * @param string $name
+	 * @param string $password
 	 */
 	public function userInfo($name, $password){
 		$user = Model("User")->userLoginCheck($name,$password,true);
@@ -505,7 +505,8 @@ class userIndex extends Controller {
 		$pass = Model('SystemOption')->get('systemPassword');
 		$user = Model('User')->getInfo($userID);
 		if(!$user) return false;
-		return md5($user['password'] . $pass . $userID);
+		$vers = _get($this->config, 'settings.remLoginToken','');	// 使所有人token失效
+		return md5($user['userHash'] . $pass . $userID . $vers);
 	}
 
 	// 系统维护中

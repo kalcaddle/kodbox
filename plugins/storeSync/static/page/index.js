@@ -146,6 +146,11 @@ ClassBase.define({
         });
 		// 双向同步时禁止重命名
 		this.formMaker.bind('onChange',function(key,value,$row){
+			if (key == 'timeType') {
+				var range = value == '1';
+				self.formMaker.$('.item-timeFrom').toggleClass('active', range);
+        		self.formMaker.$('.item-timeTo').toggleClass('active', range);
+			}
 			if (key != 'isBidi') return true;
 			self._delay(function(){
 				var $rename = self.formMaker.$('.item-rptType [data-value=2]');
@@ -200,25 +205,25 @@ ClassBase.define({
 			if (key != 'icon') return icon;	// 文件/夹直接返回图标
 		}
         var title = htmlEncode(pathInfo.pathDisplay || pathInfo.name);
-        return '<span class="data-path ripple-item" file-path="'+pathInfo.path+'">'+icon+' <span>'+title+'</span></span>';
+        return '<span class="data-path ripple-item" file-path="'+htmlEncode(htmlEncode(pathInfo.path))+'">'+icon+' <span>'+title+'</span></span>';
     },
 
 	// 任务状态：运行中、已暂停、已禁用、异常
 	syncStatus: function(task) {
 		var data = {	// 任务状态
 			'0': {title: LNG['common.disabled'], color: 'grey'},
-			'1': {title: LNG['storeSync.main.running'], color: 'green'},
+			'1': {title: LNG['storeSync.main.enable'], color: 'green'},
 			'2': {title: LNG['admin.paused'], color: 'blue'},
 		};
 		var info = data[task.enable];
 		if (task.enable == '1' && task.status == '9') {
 			var info = {title: LNG['storeSync.main.errTask'], color: 'red', msg: _.get(task, 'errMsg', 'Unknown error.')};
 		}
-		var title = info.msg ? 'title="'+info.msg+'" title-timeout="200"' : '';
+		var title = info.msg ? 'title="'+htmlEncode(htmlEncode(info.msg))+'" title-timeout="200"' : '';
 		// return '<span class="label label-'+info.color+'-light" '+title+'>'+info.title+'</span>';
 		var reset = '';
 		if (task.status == '9') {
-			reset = '<i class="font-icon ri-restart-line btn-reset" action-data="reset" title="'+LNG['common.reset']+'" title-timeout="200"></i>';
+			reset = '<i class="font-icon ri-restart-line btn-reset" action-data="reset" title="'+LNG['storeSync.main.resetTask']+'" title-timeout="200"></i>';
 		}
 		var start = '<i class="font-icon ri-exchange-line btn-start" action-data="start" title="'+LNG['storeSync.main.manSync']+'" title-timeout="200"></i>';
 		return start + reset + '<span class="color-label '+info.color+'-normal" '+title+'>'+info.title+'</span>';
@@ -232,9 +237,9 @@ ClassBase.define({
 		}
 
 		var makeHtml = function(text){
-			var title = arguments[1] || text;
+			var title = htmlEncode(htmlEncode(arguments[1] || text));
 			// return '<span title="'+'上次同步：'+title+'" titile-timeout="200">'+text+'</span>';
-			return '<span title="'+title+'" titile-timeout="200">'+text+'</span>';
+			return '<span title="'+title+'" title-timeout="200">'+text+'</span>';
 		}
 
 		// 基本信息

@@ -7,6 +7,7 @@
  * 登录ip白名单处理; 只检验拦截登录接口;
  */
 class filterUserCheck extends Controller {
+	private $options = array();
 	function __construct() {
 		parent::__construct();
 	}
@@ -271,8 +272,9 @@ class filterUserCheck extends Controller {
 	
 	
 	/**
-	 * 密码输入错误自动锁定该账号; =根据ip进行识别;不区分ip;
-	 * 连续错误5次; 则锁定30秒; [1分钟内最多校验10次,600次/h/账号]
+	 * 密码输入错误自动锁定该账号
+	 * 连续错误达到 N 次后, 第 N+1 次返回 ERROR_USER_LOGIN_LOCK, 并从最后一次失败起锁定 lockTime 秒;
+	 * 相邻两次失败间隔超过 lockTime 会清零，因此从第一次错误到触发锁定最长可跨越约 N*lockTime 秒;
 	 */
 	private function userLoginLockCheck($name,$user){
 		// webdav存储定期检测、网络请求认证不计入统计
@@ -285,11 +287,11 @@ class filterUserCheck extends Controller {
 		$findUser = Model("User")->userLoginFind($name);
 		if(!$findUser) return $user;
 		
-		$lockErrorNum   = intval(_get($this->options,'passwordLockNumber',6));	//错误n次后锁定账号;
+		$lockErrorNum   = intval(_get($this->options,'passwordLockNumber',5));	//错误n次后锁定账号;
 		$lockTime 		= intval(_get($this->options,'passwordLockTime',60)); 	//锁定n秒;
 		$key = 'user_login_lock_'.$findUser['userID'].'_'.get_client_ip();		//按IP隔离;
 		$arr = Cache::get($key);
-		$item = is_array($arr)?$arr:array(); //不区分ip;
+		$item = is_array($arr)?$arr:array();
 		// Cache::remove($key);return $user;//debug;
 		
 		if( count($item) >= $lockErrorNum && 
@@ -307,7 +309,7 @@ class filterUserCheck extends Controller {
 		if(time() - $item[count($item)-1] > $lockTime){$item = array();}
 		if(count($item) >= $lockErrorNum){array_shift($item);}
 		$item[] = time();
-		Cache::set($key,$item,600);
+		Cache::set($key,$item,$lockTime + 60);	// 缓存覆盖锁定期
 		return $user;
 	}
 }

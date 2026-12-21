@@ -77,6 +77,17 @@ class syncApi {
         return $data[$key];
     }
 
+    // 单次复制使用的重名处理方式：只有「新建文件」才用任务配置（覆盖/跳过/重命名）。
+    // 修改与冲突不是同名冲突——源端修改需推送到目标端，两端都改/都新增的冲突由 mtime 较新的一侧覆盖另一侧；
+    // 内核修复 skip 后若让 UPDATE/CONFLICT 也传 rptType=skip，会静默跳过写入却把 job 记为成功、推进基线
+    // （默认「跳过」下已存在的文件将永远不再更新）。这里一律用覆盖，与内核修复 skip 前的实际行为保持一致。
+    private function getCopyRepeat($action) {
+        if ($action == 'CREATE_A_TO_B' || $action == 'CREATE_B_TO_A') {
+            return $this->getRptType();
+        }
+        return REPEAT_REPLACE;
+    }
+
     // 检查存储目录是否为有效io路径——不限io
     private function pathCheck($path) {
         if (!$path) return false;
@@ -86,6 +97,22 @@ class syncApi {
             if ($i < $maxRetry - 1) usleep(200000);
         }
         return false;
+    }
+
+    // 当前是否在任务的执行时间段内（仅 timeType=1 时限制；支持跨夜如 22:00~08:00，区间左闭右开）
+    private function isExecTime($task) {
+        if (_get($task, 'timeType', '0') != '1') return true;
+        $from = $this->hmToMinute(_get($task, 'timeFrom', ''));
+        $to   = $this->hmToMinute(_get($task, 'timeTo', ''));
+        if ($from === false || $to === false || $from === $to) return true; // 脏数据按全天，避免任务永不执行
+        $cur = intval(date('G')) * 60 + intval(date('i'));
+        if ($from < $to) return $cur >= $from && $cur < $to;
+        return $cur >= $from || $cur < $to; // 跨夜
+    }
+    private function hmToMinute($str) {
+        if (!is_scalar($str)) return false;
+        if (!preg_match('/^([01]?\d|2[0-3]):([0-5]\d)$/', trim((string)$str), $m)) return false;
+        return intval($m[1]) * 60 + intval($m[2]);
     }
 
     /**
@@ -130,6 +157,11 @@ class syncApi {
         foreach ($list as $i => $task) {
             // 任务未启用/暂停，或运行错误
             if ($task['enable'] != '1' || $task['status'] == '9') {
+                unset($list[$i]);
+                continue;
+            }
+            // 不在任务执行时间段内：本轮跳过，状态保持不变，进入时间段后继续
+            if (!$this->isExecTime($task)) {
                 unset($list[$i]);
                 continue;
             }
@@ -381,6 +413,13 @@ class syncApi {
                 $this->writeLog("扫描{$side}-读取目录失败：{$absPath} ({$e->getMessage()})");
                 return false; // 本次任务失败，但任务状态不置为9，下次可重试
             }
+            // 驱动异常时可能返回 false/空值：只有拿到数组才算读取成功，避免把失败当成「空目录」继续对比（会误删对侧文件）
+            if (!is_array($list)) {
+                $this->writeLog("扫描{$side}-读取目录返回异常：{$absPath}");
+                return false;
+            }
+            $list['folderList'] = _get($list, 'folderList', array());
+            $list['fileList']   = _get($list, 'fileList', array());
 
             // 1.获取相对路径列表（通过父目录相对路径+文件名拼接，兼容各种路径类型）
             $dirs = $data = array();
@@ -480,8 +519,9 @@ class syncApi {
 		}
         return $pathBase . $path;
     }
+    private $truePathCache = array(); // 同一轮执行中缓存IO::infoFull结果（每轮 runStepExec 清空，避免常驻进程越攒越多）
     private function checkTruePath(&$srcPath,&$destPath,&$pathTo){
-        static $cache = array(); // 同一轮执行中缓存IO::infoFull结果
+        $cache = &$this->truePathCache;
         $infoFull = function($path) use (&$cache) {
             if (!isset($cache[$path])) {
                 $cache[$path] = IO::infoFull($path);
@@ -519,6 +559,7 @@ class syncApi {
         // 对比类型，按顺序执行：新增，修改，删除，冲突
         $isBidi = _get($task,'isBidi',0) == '1';
         $compTypes = array(
+            'CONFLICT_BOTH_NEW', // 双向：两端同时新增的同名文件按 mtime 较新一侧为准（先跑，先占 job 唯一键）
             'CREATE_A_TO_B',
             'CREATE_B_TO_A',
             'UPDATE_A_TO_B',
@@ -526,10 +567,11 @@ class syncApi {
             'DELETE_FROM_B',    // A端文件被删除，则B端也需删除
             'DELETE_FROM_A',
             'CONFLICT_RESOLVE', // 解决两端同时修改的冲突
-            // 'CONFLICT_BOTH_NEW' // TODO 两边同时新增同名文件，概率较低，暂不处理
         );
         if (!$isBidi) { // 单向同步
-            unset($compTypes[1],$compTypes[3],$compTypes[5]);
+            $compTypes = array_values(array_diff($compTypes, array(
+                'CONFLICT_BOTH_NEW', 'CREATE_B_TO_A', 'UPDATE_B_TO_A', 'DELETE_FROM_A'
+            )));
         }
         $jobModel = $this->modelJobQueue;
         foreach ($compTypes as $type) {
@@ -543,7 +585,10 @@ class syncApi {
             do {
                 $prevLastId = $lastId;
                 try {
-                    switch ($type) {
+	                switch ($type) {
+                        case 'CONFLICT_BOTH_NEW':
+                            $rest = $jobModel->sideBothNew($syncID, $lastId);
+                            break;
                         case 'CREATE_A_TO_B':
                         case 'CREATE_B_TO_A':
                             $side = _get(explode('_',$type),'1');
@@ -627,30 +672,28 @@ class syncApi {
         $syncID     = $task['syncID'];
         $pathA      = $task['pathA'];
         $pathB      = $task['pathB'];
-        $rptType    = $this->getRptType();  // 同名处理规则: 0-覆盖,1-跳过,2-重命名
 
         $jobModel   = $this->modelJobQueue;
 
-        // 获取执行游标，用于断点续传
+        // 执行阶段不再按 job id 游标分页：getJobList 按 action/path 长度排序，与 id 顺序不一致，
+        // 用 id > lastId 会漏掉尚未执行的 job（任务会一直停在 status=4）。待执行 job 以 status=0 为准。
         $cursor = !empty($task['cursor']) ? $task['cursor'] : array();
-        $lastId = _get($cursor, 'exec_lastId', 0); // 记录job_queue的id，从该id之后开始执行
+        if (isset($cursor['exec_lastId'])) unset($cursor['exec_lastId']); // 清理旧版本遗留游标
+        $this->truePathCache = array(); // 每轮执行重新缓存
 
         // 统计信息
+        // total/success/fail 以任务队列终态为准（成功=status 2，永久失败=status 9），每轮重新统计：
+        // 重试中的任务（status 3）不重复计数，上次异常退出造成的计数漂移也能自动校正
         $syncDataExec = $task['lastSyncData']['progress']['exec'];
-        if (empty($syncDataExec)) {
-            $syncDataExec = array(
-                'total'     => $jobModel->getJobCnt($syncID), 
-                'success'   => 0, 
-                'fail'      => 0,
-                // …… 按任务类型追加
-            );
-        }
+        if (!is_array($syncDataExec)) $syncDataExec = array();
+        $syncDataExec = array_merge($syncDataExec, $this->execStatsFromDb($syncID));
+        $syncDataExec = $this->execStatsClamp($syncDataExec);
 
         // 1.依次执行各job文件
         $isDone = true; // 默认为完成，如果有任务未执行，则设置为false
         $limit  = 500;  // 每次处理500个任务
         do {
-            $jobs = $jobModel->getJobList($syncID, $lastId, $limit); // 获取待执行的任务
+            $jobs = $jobModel->getJobList($syncID, $limit); // 获取待执行的任务（按 status=0 + 排序取剩余前 N 条）
             if (empty($jobs)) break; // 没有需要继续执行的job列表
 
             foreach ($jobs as $job) {
@@ -663,6 +706,8 @@ class syncApi {
                 $path       = $job['path'];
                 $srcMtime   = $job['srcMtime'];
                 $srcSize    = $job['srcSize'];
+
+                $copyRepeat = $this->getCopyRepeat($action);
 
                 // TODO 物理操作可以放到事务之外，否则失败会导致物理和db不一致，概率极低，暂不处理
                 $jobModel->model->startTrans(); // 开始事务
@@ -685,7 +730,7 @@ class syncApi {
                             $pathTo = get_path_father($destPath);
                             $res = $this->checkTruePath($srcPath, $destPath, $pathTo);
                             if ($res !== null) break;
-                            $res = IO::copy($srcPath, $pathTo, $rptType);
+                            $res = IO::copy($srcPath, $pathTo, $copyRepeat);
                             break;
                         case 'CREATE_B_TO_A':
                         case 'UPDATE_B_TO_A':
@@ -697,7 +742,7 @@ class syncApi {
                             $pathTo = get_path_father($destPath);
                             $res = $this->checkTruePath($srcPath, $destPath, $pathTo);
                             if ($res !== null) break;
-                            $res = IO::copy($srcPath, $pathTo, $rptType);
+                            $res = IO::copy($srcPath, $pathTo, $copyRepeat);
                             break;
                         case 'MKDIR_A_TO_B':
                         case 'MKDIR_B_TO_A':
@@ -751,7 +796,10 @@ class syncApi {
                             $update['status'] = 3; // 失败待重试
                         }
                         $jobModel->edit($jobID, $update);
-                        $syncDataExec['fail']++;
+                        // 只有永久失败（status 9）才算已处理；失败待重试（status 3）仍属待处理项，避免同一任务重复计数
+                        if ($update['status'] == 9) {
+                            $syncDataExec['fail']++;
+                        }
                         $jobModel->model->commit(); // 提交事务以保存失败状态
                         continue; // 继续下一个job
                     }
@@ -776,22 +824,21 @@ class syncApi {
                     $jobModel->model->rollback(); // 回滚事务
                     $text = $e->getMessage();
                     $this->writeLog("操作执行异常, jobID {$jobID}, action {$action}, path {$path}: {$text}");
-                    // 标记job为失败，并增加重试次数
+                    // 标记job为失败，并增加重试次数（达到上限则视为永久失败，避免无限重试）
+                    $retry = intval($job['retry']) + 1;
                     $update = array(
-                        'status' => 3,
-                        'retry'  => intval($job['retry']) + 1
+                        'status' => ($retry >= $this->maxRetryCnt) ? 9 : 3,
+                        'retry'  => $retry
                     );
                     $jobModel->edit($jobID, $update);
-                    $syncDataExec['fail']++;
+                    if ($update['status'] == 9) {
+                        $syncDataExec['fail']++;
+                    }
                     // 不中断整个任务，继续处理下一个job
-                }
-                // 只对 status=0 的新任务推进 lastId，status=3 的重试任务不参与分页
-                if ($job['status'] == 0) {
-                    $lastId = $jobID;
                 }
             }
 
-            $cursor['exec_lastId'] = $lastId; // 保存当前游标
+            $syncDataExec = $this->execStatsClamp($syncDataExec);
             $task['lastSyncData']['progress']['exec'] = $syncDataExec;
             $this->syncSave($syncID, array(
                 'cursor'        => $cursor,
@@ -806,8 +853,9 @@ class syncApi {
             if ($leftCnt > 0) {
                 $isDone = false; // 还有未完成的job
             } else {
-                // 所有job都已执行完毕
-                $cursor['exec_lastId'] = 0; // 重置游标
+                // 所有job都已执行完毕：以队列真实终态校正统计（超时/异常退出可能导致内部计数漂移）
+                $syncDataExec = array_merge($syncDataExec, $this->execStatsFromDb($syncID));
+                $syncDataExec = $this->execStatsClamp($syncDataExec);
                 $task['lastSyncData']['progress']['exec'] = $syncDataExec;
                 $this->syncSave($syncID, array(
                     'cursor'        => $cursor,
@@ -817,6 +865,42 @@ class syncApi {
         }
 
         return $isDone;
+    }
+
+    /**
+     * 执行进度统计（以任务队列终态为准）
+     * 成功 = status 2；永久失败 = status 9；待处理/执行中/失败待重试（0/1/3）不计入已处理
+     * @param int $syncID
+     * @return array array('total'=>n,'success'=>n,'fail'=>n)
+     */
+    private function execStatsFromDb($syncID) {
+        return array(
+            'total'   => $this->modelJobQueue->getJobCnt($syncID),
+            'success' => $this->modelJobQueue->getJobCnt($syncID, 2),
+            'fail'    => $this->modelJobQueue->getJobCnt($syncID, 9),
+        );
+    }
+
+    /**
+     * 进度计数保护：保证 0 <= success、0 <= fail 且 success+fail <= total
+     * 防御历史脏数据、重试与异常退出造成的计数漂移（进度不应超过 100%）
+     * @param array $data
+     * @return array
+     */
+    private function execStatsClamp($data) {
+        if (!is_array($data)) $data = array();
+        $total   = intval(_get($data, 'total', 0));
+        $success = intval(_get($data, 'success', 0));
+        $fail    = intval(_get($data, 'fail', 0));
+        if ($total < 0) $total = 0;
+        if ($success < 0) $success = 0;
+        if ($fail < 0) $fail = 0;
+        if ($success > $total) $success = $total;
+        if ($success + $fail > $total) $fail = $total - $success;
+        $data['total']   = $total;
+        $data['success'] = $success;
+        $data['fail']    = $fail;
+        return $data;
     }
 
     // 根据执行结果更新文件基线表

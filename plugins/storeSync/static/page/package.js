@@ -67,5 +67,33 @@ define(function(require, exports) {
 		// 	desc:"文件过多时（>100000）不支持同步"
 		// },
 
+		sep001:"<hr>",
+		timeType:{
+			type:"segment",
+			value:"0",
+			display:LNG['storeSync.task.time'],
+			info:{
+				"0":LNG['common.allDay'],
+				"1":LNG['explorer.search.timeRange'],
+			},
+            switchItem:{
+				"0":"",
+				"1":"timeFrom,timeTo",
+			},
+            desc:"<div>"+LNG['storeSync.task.timeDesc']+"</div>"
+		},
+        timeFrom: {
+            type:"dateTime",
+			value:"22:00",
+            info: {"format": "H:i" },
+            display:LNG['explorer.search.timeRange'],
+		},
+        timeTo: {
+            type:"dateTime",
+			value:"08:00",
+            info: {"format": "H:i" },
+            display:LNG['explorer.search.timeRange'],
+		},
+
     }
 });

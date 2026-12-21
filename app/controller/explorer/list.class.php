@@ -392,7 +392,8 @@ class explorerList extends Controller{
 		
 		// 没有下载权限,不显示fileInfo信息;
 		if(!$pathInfo['canDownload'] || !$showMd5){
-			if(isset($pathInfo['fileInfo'])){unset($pathInfo['fileInfo']);}
+			// if(isset($pathInfo['fileInfo'])){unset($pathInfo['fileInfo']);}
+			if(_get($pathInfo,'fileInfo.hashMd5')){unset($pathInfo['fileInfo']['hashMd5']);}
 			if(isset($pathInfo['hashMd5'])){unset($pathInfo['hashMd5']);}
 		}
 		if(isset($pathInfo['fileID'])){unset($pathInfo['fileID']);}

@@ -63,9 +63,9 @@ class userBind extends Controller {
 
 	/**
 	 * 发送(验证码)邮件
-	 * @param [type] $input
-	 * @param [type] $action
-	 * @return void
+	 * @param string $input
+	 * @param string $action
+	 * @return array
 	 */
 	public function sendEmail($input, $action,$title = '',$code = false) {
 		$systemName = Model('SystemOption')->get('systemName');
@@ -98,9 +98,9 @@ class userBind extends Controller {
 
 	/**
 	 * 发送(验证码)短信
-	 * @param [type] $input
-	 * @param [type] $action
-	 * @return void
+	 * @param string $input
+	 * @param string $action
+	 * @return array
 	 */
 	public function sendSms($input, $action) {
 		$data = array(
@@ -113,9 +113,9 @@ class userBind extends Controller {
 
 	/**
 	 * 请求Kodapi服务器
-	 * @param type $type
-	 * @param type $data
-	 * @return type
+	 * @param string $type
+	 * @param array $data
+	 * @return array
 	 */
 	public function apiRequest($type, $data = array()) {
 		$kodid = md5(BASIC_PATH . Model('SystemOption')->get('systemPassword'));
@@ -150,9 +150,9 @@ class userBind extends Controller {
 
 	/**
 	 * kodapi请求参数签名
-	 * @param type $kodid
-	 * @param type $post
-	 * @return type
+	 * @param string $kodid
+	 * @param array $post
+	 * @return string
 	 */
 	public function makeSign($kodid, $post) {
 		$secret = $this->getApiSecret($kodid, $post['type']);

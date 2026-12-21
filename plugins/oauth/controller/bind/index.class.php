@@ -3,9 +3,16 @@
  * 第三方账号绑定
  */
 class oauthBindIndex extends Controller {
+	public $pluginName;
+	public $typeList = array();
+	private $withApp = false;
+	private $addUser = false;
 
 	private $metaKeyInfo = 'Info';
 	private $metaKeyUnionid = 'Unionid';
+	// 1=前端登录/注册；0=后端绑定。只允许由服务端上下文或 oauth() 写入的一次性状态决定，
+	// 不再读取请求里的 client，避免第三方伪造 client=0 把 unionid 绑到当前登录账号（CSRF）。
+	private $bindClient = 1;
 	public function __construct() {
 		parent::__construct();
 		$this->pluginName = 'oauthPlugin';
@@ -54,6 +61,11 @@ class oauthBindIndex extends Controller {
 		if (!isset($this->typeList[$type])) {
 			$this->bindHtml($type, array(), false, array('bind', LNG('common.invalidRequest')));
 		}
+		// 后台未勾选的方式，回调也不允许登录/绑定（勾选只控制入口展示，这里必须强制）
+		if (!Action('oauthPlugin')->loginWithEnabled($type)) {
+			$client = Input::get('client','require',1);
+			return $this->bindHtml($type, array('client' => $client), false, array('loginOff'));
+		}
 		// 验证签名
 		$sign = Input::get('sign','require');
 		$_sign = $this->makeSign($input['kodid'], $input);
@@ -75,19 +87,40 @@ class oauthBindIndex extends Controller {
 			$msg = isset($data['data']) && is_string($data['data']) ? $data['data'] : LNG('explorer.dataError');
 			return $this->bindHtml($type, $data, false, array('bind', $msg));
 		}
+
+		// 回调必须对应本会话由 oauth() 发起的一次性状态：
+		// 1) 防止攻击者构造带合法签名的回调链接，让已登录用户去“绑定”攻击者账号（CSRF/重放）；
+		// 2) 登录/绑定的 client 只信这个状态，不信请求参数。
+		$pending = Session::get('oauthPending');
+		Session::remove('oauthPending');
+		if (!is_array($pending) || empty($pending['time']) || time() - $pending['time'] > 600) {
+			return $this->bindHtml($type, array('client' => 1), false, array('bind', LNG('oauth.main.loginExpired')));
+		}
+		$this->bindClient = empty($pending['client']) ? 0 : 1;
+		if (!$this->bindClient) {
+			// 绑定必须由当前登录用户发起，且回调回到同一会话
+			if (!KodUser::isLogin() || (int) $pending['userID'] !== (int) KodUser::id()) {
+				return $this->bindHtml($type, array('client' => 0), false, array('bind', LNG('oauth.main.loginExpired')));
+			}
+		}
 		return $this->bindDisplay($type, $data);
 	}
 
 	/**
 	 * 第三方绑定返回信息
-	 * @param type $type	qq|github|weixin|google|facebook
-	 * @param type $data
+	 * @param string $type	qq|github|weixin|google|facebook
+	 * @param array $data
 	 */
 	public function bindDisplay($type, $data) {
 		$this->updateAvatar($data);
 		$unionid = $data['unionid'];
-		$client = Input::get('client','require',1); // 前后端
+		$client = $this->bindClient; // 前后端，只由服务端上下文/一次性状态决定
 		$data['client'] = $client;
+
+		// 所有绑定/已绑定登录最终都走这里，集中做一次禁用校验（防止内部/旧调用绕过）
+		if (isset($this->typeList[$type]) && !Action('oauthPlugin')->loginWithEnabled($type)) {
+			return $this->bindHtml($type, $data, false, array('loginOff'));
+		}
 
 		// 判断是否已绑定
 		$bind = $this->isBind($type, $unionid, $client);
@@ -116,10 +149,10 @@ class oauthBindIndex extends Controller {
 
 	/**
 	 * 根据unionid判断对应账号是否已绑定
-	 * @param type $key
-	 * @param type $unionid
-	 * @param type $client
-	 * @return boolean
+	 * @param string $key
+	 * @param string $unionid
+	 * @param bool $client
+	 * @return bool
 	 */
 	private function isBind($key, $unionid, $client = 1) {
 		// 根据metadata.unionid获取用户信息
@@ -142,10 +175,10 @@ class oauthBindIndex extends Controller {
 
 	/**
 	 * 
-	 * @param type $type
-	 * @param type $data
-	 * @param type $success
-	 * @param type $msg
+	 * @param string $type
+	 * @param array $data
+	 * @param bool $success
+	 * @param string $msg
 	 */
 	private function bindHtml($type, $data, $success, $msg) {
 		$return = array(
@@ -165,10 +198,10 @@ class oauthBindIndex extends Controller {
 
 	/**
 	 * api返回操作结果信息
-	 * @param type $type	// qq|github|weixin
-	 * @param type $succ	//
-	 * @param type $msg		// sign_error|update_error|bind_others
-	 * @return type
+	 * @param string $type	// qq|github|weixin
+	 * @param bool $success	//
+	 * @param string $msg		// sign_error|update_error|bind_others
+	 * @return string
 	 */
 	private function _bindInfo($type, $success, $msg = array()) {
 		$action = $msg[0];	// connect|bind|login
@@ -177,6 +210,10 @@ class oauthBindIndex extends Controller {
 			return LNG('common.congrats') . $title . LNG('common.' . $action . 'Success');
 		}
 		$errTitle = LNG('common.sorry') . $title;
+		// 2.1 该登录方式未启用（后台未勾选）
+		if ($action == 'loginOff') {
+			return $errTitle . LNG('common.loginError') . ';' . LNG('oauth.main.loginOff');
+		}
 		if ($action == 'login') {
 			return $errTitle . LNG('common.loginError') . ';'.$title . LNG('user.thirdBindFirst');
 		}
@@ -196,8 +233,8 @@ class oauthBindIndex extends Controller {
 	
 	/**
 	 * 第三方绑定返回信息-前端
-	 * @param type $type
-	 * @param type $data
+	 * @param string $type
+	 * @param array $data
 	 */
 	private function bindFront($type, $data) {
 		$data['bind'] = false;
@@ -277,8 +314,8 @@ class oauthBindIndex extends Controller {
 
 	/**
 	 * 第三方绑定返回信息-后端
-	 * @param type $type
-	 * @param type $data
+	 * @param string $type
+	 * @param array $data
 	 */
 	private function bindBack($type, $data) {
 		$data['bind'] = true;
@@ -327,8 +364,23 @@ class oauthBindIndex extends Controller {
 		if (!isset($this->typeList[$data['type']])) {
 			show_json(LNG('common.invalidParam'), false);
 		}
+		// 入口就拦住：未勾选的方式不再生成授权跳转参数
+		if (!Action('oauthPlugin')->loginWithEnabled($data['type'])) {
+			show_json(LNG('oauth.main.loginOff'), false);
+		}
 
-		$client = isset($data['client']) ? "&client={$data['client']}" : "";
+		// 绑定（client=0）必须已登录；登录/绑定意图写入本会话的一次性状态，回调只认它。
+		// 请求里的 client 只作为“想做什么”的意图，不能作为回调时的信任依据。
+		$client = (int) $data['client'] ? 1 : 0;
+		if (!$client && !KodUser::isLogin()) {
+			show_json(LNG('oauth.main.notLogin'), false);
+		}
+		Session::set('oauthPending', array(
+			'client' => $client,
+			'userID' => $client ? 0 : (int) KodUser::id(),
+			'time'	 => time(),
+		));
+		$client = "&client={$client}";
 		$link = Input::get('link');
 		// $link = !$link ? APP_HOST . '#user/bindInfo' : $link;
 		$link = !$link ? APP_HOST . '?plugin/oauth/callback' : $link;
@@ -370,7 +422,12 @@ class oauthBindIndex extends Controller {
 			'avatar' 	=> array('check' => 'require', 'default' => ''),
 			'email' 	=> array('default' => null),
 		));
+		// app 端直接提交绑定时同样校验登录方式开关
+		if (!Action('oauthPlugin')->loginWithEnabled($data['type'])) {
+			show_json(LNG('oauth.main.loginOff'), false);
+		}
 		$this->in['client'] = 0;
+		$this->bindClient = 0;
 		$res = ActionCallHook($this->pluginName.'.bind.index.bindDisplay', $data['type'], $data);
 		$msg = $res['data'];
 		if(isset($msg['msg'])){
@@ -393,11 +450,18 @@ class oauthBindIndex extends Controller {
 	 */
 	public function bindWithApp($data){
 		$this->withApp = true;
+		// app 端第三方登录/绑定由 App 上下文调用，这里固定按“前端登录/注册”处理；
+		// 真正的后端绑定走 bind()（固定 client=0）。请求里的 client 一律忽略。
+		$this->bindClient = 1;
 		if(empty($data['openid'])) {
 			show_json(LNG('common.invalidParam') . ':openid', false);
 		}
 		if(empty($data['unionid'])) {
 			show_json(LNG('common.invalidParam') . ':unionid', false);
+		}
+		// app 端第三方登录/绑定入口：未勾选的方式直接拒绝
+		if (empty($data['type']) || !Action('oauthPlugin')->loginWithEnabled($data['type'])) {
+			show_json(LNG('oauth.main.loginOff'), false);
 		}
 		$res = ActionCallHook($this->pluginName.'.bind.index.bindDisplay', $data['type'], $data);
 		$msg = $res['data'];	// bindHtml前就已经报错时，只打印了第一个错误信息
@@ -482,18 +546,18 @@ class oauthBindIndex extends Controller {
 
 	/**
 	 * 请求Kodapi服务器
-	 * @param type $type
-	 * @param type $data
-	 * @return type
+	 * @param string $type
+	 * @param array $data
+	 * @return array
 	 */
 	private function apiRequest($type, $data = array()) {
 		return Action('user.bind')->apiRequest($type, $data);
 	}
 	/**
 	 * kodapi请求参数签名
-	 * @param type $kodid
-	 * @param type $post
-	 * @return type
+	 * @param string $kodid
+	 * @param array $post
+	 * @return string
 	 */
 	private function makeSign($kodid, $post) {
 		return Action('user.bind')->makeSign($kodid, $post);

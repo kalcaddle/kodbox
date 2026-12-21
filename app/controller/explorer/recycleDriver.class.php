@@ -1,6 +1,5 @@
 <?php
 
-
 /**
  * 物理文件夹删除;
  * 回收站支持处理;
@@ -12,11 +11,11 @@ class explorerRecycleDriver extends Controller{
 	public function removeCheck($path,$toRecycle=true){
 		$path 		= KodIO::clear($path);
 		$pathParse  = KodIO::parse($path);
-		$driver 	= IO::init($path);
 		if(!$toRecycle || $pathParse['type'] == KodIO::KOD_SOURCE){
-			$this->pathCheck($path);
 			return IO::remove($path,$toRecycle);
 		}
+		
+		$driver = IO::init($path);
 		$recycleLocal = rtrim(DATA_PATH,'/').'/'.$this->localRecycleFolder().'/';
 		$recyclePath  = rtrim($pathParse['pathBase'],'/').'/.recycle/';
 		if(!$pathParse['type']){$recyclePath = $recycleLocal;}
@@ -24,15 +23,8 @@ class explorerRecycleDriver extends Controller{
 		// 协作分享内容: 某人删除时, 移动到自己的回收站(物理路径及io路径; db路径处理)
 		if($pathParse['type'] == KodIO::KOD_SHARE_ITEM && $driver->getType() == 'dbshareitem'){
 			$recyclePath  = rtrim($driver->getPathRoot(),'/').'/.recycle/';
-			$this->pathCheck($recyclePath);
 		}
 		return $this->moveToRecycle($path,$recyclePath,IO::pathFather($path));
-	}
-	private function pathCheck($path) {
-		$info = IO::infoFull($path);
-		if (_get($info,'parentID',false) === 0) {
-			show_json('No permission to delete this path: '.$path, false);	// 仅拦截，不会在界面展示
-		}
 	}
 	
 	/**
@@ -108,57 +100,58 @@ class explorerRecycleDriver extends Controller{
 	public function remove($pathArr){
 		$list = $this->listData();
 		$listNew = $list;
-		foreach ($list as $toPath => $fromPath){
-			// 删除所有, 或者当前在待删除列表中则删除该项;
-			$beforePath = rtrim($fromPath,'/').'/'.get_path_this($toPath);
-			if(!$pathArr || 
-				in_array($beforePath,$pathArr) || 
-				in_array(trim($beforePath,'/').'/',$pathArr) || 
-				$this->isSameShare($toPath,$fromPath,$pathArr)
-			){
-				IO::remove($toPath,false);
-				unset($listNew[$toPath]);
-			}
+		foreach($pathArr as $item){
+			IO::remove($item['path'],false);
+			unset($listNew[$item['path']]);
 		}
 		if(count($listNew) != count($list)){
 			$this->resetList($listNew);
 		}
 	}
-	// 判断是否为同一个协作：协作中fromPath为上上级，项目中为平级，故不检查是否为父目录关系
-	private function isSameShare($toPath,$fromPath,$pathArr){
-		if (!in_array($toPath, $pathArr)) return false;
-		$sameShare = false;
-		$toParse = KodIO::parse($toPath);
-		if ($toParse['type'] == KodIO::KOD_SHARE_ITEM) {
-			$fromParse = KodIO::parse($fromPath);
-			if ($fromParse['type'] == KodIO::KOD_SHARE_ITEM && $toParse['id'] == $fromParse['id']) {
-				$sameShare = true;
-			}
-		}
-		return $sameShare;
-	}
-
 	// 还原
 	public function restore($pathArr){
 		$list = $this->listData();
 		$listNew = $list;$result  = array();
-		foreach($list as $thePath => $beforePath){
-			$pathFrom = rtrim($beforePath,'/').'/'.get_path_this($thePath);
-			if($pathArr && !(
-				in_array($pathFrom,$pathArr) || 
-				in_array(rtrim($pathFrom,'/'),$pathArr) ||
-				in_array(rtrim($pathFrom,'/').'/',$pathArr)
-			)){
-				continue;// 有指定还原内容时, 当前不在指定中则忽略;
-			}
-		
-			$result[] = IO::move($thePath,$beforePath,REPEAT_RENAME_FOLDER);
-			unset($listNew[$thePath]);
+		foreach($pathArr as $item){
+			$result[] = IO::move($item['path'],$item['pathAt'],REPEAT_RENAME_FOLDER);
+			unset($listNew[$item['path']]);
 		}
 		if(count($listNew) != count($list)){
 			$this->resetList($listNew);
 		}
 		return $result;
+	}
+	public function listData(){
+		$this->localRecycleFolder();
+		$list = Model("UserOption")->get('recycleList','recycle');
+		return $list ? json_decode($list,true):array();
+	}
+	public function listDataFilter($dataArr = false){
+		$listData 	= array();$listDataNew = array();$listDataMap = array();
+		$pathDriver = $this->listData();
+		$pathSource = Model('SourceRecycle')->listData();
+		foreach($pathDriver as $pathNow => $pathAt){
+			$listData[] = array('path'=> $pathNow,'pathAt'=> $pathAt);
+		}
+		foreach($pathSource as $sourceID){
+			$listData[] = array("path"=>KodIO::make($sourceID),'sourceID'=>$sourceID);
+		}
+		foreach($listData as $item){
+			$listDataMap[trim($item['path'],'/')] = $item;
+			if($item['pathAt']){
+				$beforePath = trim($item['pathAt'],'/').'/'.get_path_this($item['path']);
+				$listDataMap[$beforePath] = $item;
+			}
+		}
+		if(!$dataArr){return $listData;}
+		
+		foreach($dataArr as $item){
+			if(!_get($item,'path')){continue;}
+			$dataItem = _get($listDataMap,trim($item['path'],'/'));
+			if($dataItem){$listDataNew[] = $dataItem;}
+		}
+		// trace_log([$dataArr,$listData,$listDataMap,$listDataNew]);
+		return $listDataNew;
 	}
 	
 	/**
@@ -181,11 +174,6 @@ class explorerRecycleDriver extends Controller{
 		$list[$toPath] = $beforePath;
 		$this->resetList($list);
 		return $toPath;
-	}
-	private function listData(){
-		$this->localRecycleFolder();
-		$list = Model("UserOption")->get('recycleList','recycle');
-		return $list ? json_decode($list,true):array();
 	}
 	private function resetList($list){
 		$listData = json_encode($list);

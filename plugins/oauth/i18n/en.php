@@ -14,6 +14,8 @@ return array(
 	'oauth.config.fqDesc'		=> 'The following methods require that the client can access the corresponding website.',
 
 	'oauth.main.loginWith'		=> 'Login with [0] account',
+	'oauth.main.loginOff'		=> 'Invalid login method',
+	'oauth.main.loginExpired'	=> 'The login or binding session has expired, please start the authorization again',
 	'oauth.main.backHome'		=> 'Home page',
 	'oauth.main.notLogin'		=> 'The user information is abnormal, or the login is invalid',
 	'oauth.main.pageTitle'		=> 'Account authentication',

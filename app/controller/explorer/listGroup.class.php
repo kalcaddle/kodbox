@@ -244,9 +244,9 @@ class explorerListGroup extends Controller{
 		$disable = array(
 			'path' 	=> array(
 				'explorer.index.pathRename',
-				'explorer.userShare.add',
-				'explorer.userShare.get',
-				'explorer.userShare.edit',
+				// 'explorer.userShare.add',
+				// 'explorer.userShare.get',
+				// 'explorer.userShare.edit',
 			),
 			'dataArr'=> array(
 				'explorer.index.pathDelete',
@@ -273,15 +273,21 @@ class explorerListGroup extends Controller{
 			$isGroupRoot = $this->pathIsRoot($this->in['path']);
 		}else{
 			$data = json_decode($this->in['dataArr'],true);
-			if(is_array($data)){
-				foreach ($data as $item) {
-					if(!is_array($item)){continue;}
-					$isGroupRoot = $this->pathIsRoot($item['path']);
-					if($isGroupRoot){
-						$errorAdd = '['.$item['name'].'],';
-						break;
-					}
-				}
+			if(!is_array($data)){return;}
+
+			// 仅过滤source目录, 优化处理:批量查询,后续自动批量缓存 sourceInfo/pathInfo;
+			$sourceArray = array();
+			foreach($data as $item){
+				$parse = KodIO::parse($item['path']);
+				if($parse['type'] != KodIO::KOD_SOURCE){continue;}
+				$sourceArray[] = $parse['id'];
+			}
+			$data = Model('Source')->sourceListInfo($sourceArray,false);
+			
+			foreach ($data as $item){
+				if(!is_array($item)){continue;}
+				if(!$this->pathIsRoot($item['path'])){continue;}
+				$errorAdd = '['.$item['name'].'],';break;
 			}
 		}
 		if(!$isGroupRoot) return;
@@ -292,12 +298,8 @@ class explorerListGroup extends Controller{
 		$parse = KodIO::parse($path);
 		if($parse['type'] != KodIO::KOD_SOURCE) return false;
 		
-		$info = IO::infoSimple($path);
-		if($info['targetType'] != SourceModel::TYPE_GROUP) return false;
-		if($info['targetType'] != SourceModel::TYPE_USER)  return false;
-		if($info['parentID'] =='0') return true;//部门根目录,用户根目录;
-		// if(!$info || $info['targetType'] != 'group') return false;
+		$info = Model('Source')->sourceInfo($parse['id']);
+		if($info && $info['parentID'] =='0') return true;//部门根目录,用户根目录;
 		return false;
 	}
-	
 }

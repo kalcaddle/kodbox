@@ -11,7 +11,7 @@ class userMsg extends Controller {
 
     /**
      * 发送短信、邮件
-     * @param [type] $data => array(
+     * @param array $data => array(
      * type         发送方式：sms、email
      * input        接收地址：手机号码、邮箱地址
      * action       系统发送api请求事件：phone_bind
@@ -51,7 +51,7 @@ class userMsg extends Controller {
 
     /**
      * 发送短信
-     * @param [type] $data
+     * @param array $data
      * @return void
      */
     public function sendSms($data){
@@ -68,7 +68,7 @@ class userMsg extends Controller {
 
     /**
      * 发送邮件
-     * @param [type] $data
+     * @param array $data
      * @return void
      */
     public function sendEmail($data){
@@ -95,7 +95,7 @@ class userMsg extends Controller {
 
     /**
      * 发送邮件-自定义(服务器)
-     * @param [type] $data
+     * @param array $data
      * @return void
      */
     public function sendEmailByOwn($data){
@@ -137,8 +137,7 @@ class userMsg extends Controller {
 
     /**
      * 获取邮件内容
-     * @param [type] $type
-     * @param [type] $data
+     * @param array $data
      * @return void
      */
     public function getEmailContent($data){
@@ -195,6 +194,7 @@ class userMsg extends Controller {
         if (!$system['icon']) $system['icon'] = $icon;
         if (!$system['name']) $system['name'] = Model('SystemOption')->get('systemName');
         if (!$system['desc']) $system['desc'] = Model('SystemOption')->get('systemDesc');
+        $system['host'] = APP_HOST; // 站点地址
         $data['config']['system'] = $system;
         return $system;
     }

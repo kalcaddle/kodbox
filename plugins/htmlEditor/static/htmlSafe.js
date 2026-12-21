@@ -7,14 +7,11 @@ ClassBase.define({
 		this.allowSrcdoc 	= true;	// 是否启用srcdoc方式加载;
 		
 		if(window.kodHasNetWork){// 有网络时,使用cdn上的代理iframe实现跨域 (静态资源缓存/iframe子内容支持)
-			this.allowSameOrgin = true;
-			this.allowSrcdoc 	= false;
+			// this.allowSameOrgin = true;
+			// this.allowSrcdoc 	= false;
 			this.iframeUrlBase  = $.parseUrl().protocol + '://static.kodcloud.com/update/plugins/app/htmlEditor/static/';
 			this.iframeProxy 	=  this.iframeUrlBase+'iframe-proxy.html';
 		}
-		// this.iframeUrlBase =  G.kod.APP_HOST;
-		// this.iframeProxy   =  G.kod.appApi + 'plugin/htmlEditor/iframe';
-		
 		if($.browserIS.ios){// ios webview中不支持;Safari支持;
 			var ua = navigator.userAgent.toLowerCase();
 			if(ua.indexOf('quark') || ua.indexOf('weixin')){this.allowSrcdoc = false;}
@@ -61,10 +58,10 @@ ClassBase.define({
 		var linkPre = pathModel.urlMake('fileOutBy','viewToken='+(G.kod.viewToken || ''));
 		var apiHostTo = window.API_HOST;// chrome xhr跨域时,发送options请求进行预检处理;需要带上index.php,否则会被nginx拦截报错;
 		
-		// if(G.kod.WEB_ROOT && filePath.substr(0,G.kod.WEB_ROOT.length) == G.kod.WEB_ROOT){
-		// 	var srcUrl = '/'+filePath.substr(G.kod.WEB_ROOT.length);
-		// 	return $iframe.attr('src',srcUrl).trigger('load');
-		// }
+		if(G.kod.WEB_ROOT && filePath.substr(0,G.kod.WEB_ROOT.length) == G.kod.WEB_ROOT){
+			var srcUrl = '/'+filePath.substr(G.kod.WEB_ROOT.length);
+			// return $iframe.attr('src',srcUrl).trigger('load');
+		}
 		
 		if(apiHostTo.indexOf('/?') == apiHostTo.length - 2){
 			apiHostTo = apiHostTo.replace('/?','/index.php?');
@@ -222,10 +219,10 @@ ClassBase.define({
 		}
 		return true;
 	},
-	isPathUrlRoot:function(url){
+	isPathUrlRoot:function(url,linkNow){
 		if(!url || typeof(url) != 'string'){return false;}
 		if(url.substr(0,1) != '/'){return false;}
-		return (new URL(linkPre)).origin + url;
+		return (new URL(linkNow || linkPre)).origin + url;
 	},
 	pathUrlParse:function(url,_basePath){ // 如果是路径,去除锚点及参数;
 		var _url = url;
@@ -285,7 +282,23 @@ ClassBase.define({
 			url.indexOf('&_s_=/') > 0 && url.indexOf('&_s_=/&') === -1){ // 根据url拼接出的url处理;
 			url = url.substr(url.indexOf('&_s_=/') + '&_s_=/'.length);
 		}
-		if(isPathUrlRoot(url)){return isPathUrlRoot(url);}
+		var urlFromRoot = isPathUrlRoot(url,linkPre);
+		if(urlFromRoot){return urlFromRoot;}
+		
+		// 从当前站点路径的子文件url, 默认解析到相对路径(白名单处理,允许部分kod的静态资源)
+		if(url.substr(0,4) == 'http'){
+			if(url.substr(0,linkPre.length) == linkPre){return url;}
+			var infoLink = new URL(linkPre);
+			var linkPath = (infoLink.origin + infoLink.pathname).replace(/\/index.php.*/,'/');
+			if(url.substr(0,linkPath.length) != linkPath){return url;}
+			var allowPath = 'static/app,static/images,static/style,plugins'.split(',');
+			for(var i = 0; i < allowPath.length; i++){
+				if(url.indexOf(linkPath+allowPath[i]) === 0){return url;}
+			}
+			url = url.replace(linkPath,'./');
+			// console.log(123,urlOld,url,linkPre);
+		}
+		
 		if(!isPathUrl(url)){return url;}
 		if(url.indexOf('?') > 0 && url.substr(0,4) != 'http'){paramAdd = '&_s_=/&'+url.substr(url.indexOf('?')+1);}
 		if(url.indexOf('#') > 0 && url.substr(0,4) != 'http'){paramAdd = '#'+url.substr(url.indexOf('#')+1);}
@@ -594,9 +607,19 @@ ClassBase.define({
 			arguments[0] = iframeReset(this,['src',src]);return arguments;
 		});
 
+		// 空页面iframe, 获取contentDocument后处理;  兼容 $('<iframe>').get(0).contentDocument.write(html);
+		functionHookSetter(HTMLIFrameElement.prototype,'contentDocument','',function(){
+			var iframe = this;
+			if(iframe.src && iframe.src != 'about:blank'){return;}
+			return {open:noop,close:noop,write:function(html){
+				iframe.srcdoc = (iframe.srcdoc || '')+html;
+			}}
+		});
+		
 		var iframeReset = function(node,args){
 			if(isPathUrlRoot(args[1])){return isPathUrlRoot(args[1]);}
-			if(!isPathUrl(args[1]) || args[1] == 'blank.html'){return args[1];}
+			if(args[1] == 'blank.html'){return 'about:blank';}
+			if(!isPathUrl(args[1])){return args[1];}
 
 			var url = pathUrlParse(args[1],basePath);
 			node.setAttribute('_view_src',url);

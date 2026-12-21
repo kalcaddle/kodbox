@@ -108,4 +108,5 @@ class filterUserLoginState extends Controller {
 		Cache::set($key,$loginList,3600*24*30,false);
 		// write_log($key.';count='.count($loginList).';'.ACTION);
 	}
+
 }

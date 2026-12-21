@@ -153,6 +153,7 @@ function fseek_64($fp,$pose=0,$from=SEEK_SET,$first=true){
 // 文件复制,支持32位系统复制大于4G文件; 命令行调用,比fopen/fwrite快;
 function copy_64($from,$dest){
 	if(!$from || !$dest || !file_exists($from)) return false;
+	if (is_dir($dest)) return false;	// 目标必须是文件
 	if(!$GLOBALS['config']['settings']['bigFileForce']){
 		// 改php源代码后影响copy的逻辑(循环,暂未适配); 使用命令行获取;
 		$result = @copy($from,$dest);

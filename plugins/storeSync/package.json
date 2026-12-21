@@ -2,7 +2,7 @@
 	"id":"storeSync",
 	"name":"{{LNG['storeSync.meta.name']}}",
 	"title":"{{LNG['storeSync.meta.title']}}",
-	"version":"1.04",
+	"version":"1.05",
 	"category":"tools",
 	"hidden":1,
 	"source":{

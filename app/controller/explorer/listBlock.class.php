@@ -159,6 +159,7 @@ class explorerListBlock extends Controller{
 			'treeOpenFav'		=> 'myFav',
 			'treeOpenRootGroup'	=> 'rootGroup',
 		);
+		$result = false;
 		foreach ($checkType as $keyType=>$key){
 			if(isset($GLOBALS['TREE_OPTION_IGNORE']) && $GLOBALS['TREE_OPTION_IGNORE'] == '1') break;
 			if( $option[$keyType] !='ok'){

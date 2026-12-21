@@ -77,7 +77,7 @@ ClassBase.define({
 			copy2B:	_.get(dataComp, 'CREATE_A_TO_B_cnt', 0) + _.get(dataComp, 'UPDATE_A_TO_B_cnt', 0),
 			copy2A: _.get(dataComp, 'CREATE_B_TO_A_cnt', 0) + _.get(dataComp, 'UPDATE_B_TO_A_cnt', 0),
 			delete: _.get(dataComp, 'DELETE_FROM_A_cnt', 0) + _.get(dataComp, 'DELETE_FROM_B_cnt', 0),
-			conflict: _.get(dataComp, 'CONFLICT_RESOLVE_cnt', 0),
+			conflict: _.get(dataComp, 'CONFLICT_RESOLVE_cnt', 0) + _.get(dataComp, 'CONFLICT_BOTH_NEW_cnt', 0),
 		};
 		// 进度
 		var taskInfo = this.processData(info);
@@ -99,16 +99,19 @@ ClassBase.define({
 			data.leftCnt = _.sum(_.map(_.values(comp), function(v){return getNum(v);}));
 		} else if (status == 4 || status == 5) {
 			var exec = _.get(lastData, 'exec', {});
-			var exed = getNum(exec.success) + getNum(exec.fail);
-			// if (status == 5) {
-			// 	data.leftCnt = 0;
-			// 	data.percent = 100; // 已完成
-			// } else {
-			// 	data.leftCnt = getNum(exec.total) - exed;
-			// 	data.percent = ((getNum(exec.total) <= 0 ? 1 : (exed / getNum(exec.total))) * 100).toFixed(1);
-			// }
-			data.leftCnt = getNum(exec.total) - exed;
-			data.percent = ((getNum(exec.total) <= 0 ? 1 : (exed / getNum(exec.total))) * 100).toFixed(1);
+			if (status == 5) {
+				// 已完成：全部处理完毕
+				data.leftCnt = 0;
+				data.percent = 100;
+			} else {
+				var total = getNum(exec.total);
+				// 已处理数按终态计数（成功+永久失败）；重试中的任务不计入
+				// 防御历史脏数据/计数漂移：已处理数不超过总量，进度限定 0~100
+				var exed = Math.min(getNum(exec.success) + getNum(exec.fail), total);
+				data.leftCnt = Math.max(0, total - exed);
+				data.percent = total > 0 ? (exed / total * 100) : 0;
+				data.percent = Math.min(100, Math.max(0, data.percent)).toFixed(1);
+			}
 		}
 		// status=9 保持默认 0/0，失败时进度无意义
 		return data;
@@ -130,7 +133,13 @@ ClassBase.define({
 				self.syncInfo = result.data;
 				self.refreshView(self.syncInfo);	// 刷新页面
 				if (self.isSyncing()) {
-					self._delay(function(){syncDataLoop();}, 1000);
+					// 运行中(1-4)每秒刷新；等待/完成(0/5)等下一轮周期，降频到5秒，避免空转 getInfo（每次还带 IO::infoFull）
+					var delay = self.isActive() ? 1000 : 5000;
+					self._delay(function(){syncDataLoop();}, delay);
+					// 从完成/等待重新进入执行阶段时，恢复文件列表轮询
+					if (self.isActive() && refreshTimer === null && self.$('#tab-exec').hasClass('active')) {
+						syncFileLoop();
+					}
 				}
 			});
 		}
@@ -154,7 +163,8 @@ ClassBase.define({
 					if (_.includes(['4','5'], status)) {
 						self.tableFilter.$('[name=status]').trigger('change');
 					}
-					syncFileLoop();
+					// 只有运行中才继续轮询；已完成/等待中不再每5秒白拉一次文件列表
+					if (self.isActive()) syncFileLoop();
 				},1000 * 5);
 			}
 		}
@@ -190,6 +200,11 @@ ClassBase.define({
 		return (info.enable == '1' && info.status != '9') ? true : false;	// 打开弹窗时，任务为进行中且非异常，始终获取
 		// if (info.enable != '1' || info.status > 4) return false;	// 5/9
 		// return true;
+	},
+	// 是否处于实际运行阶段（扫描A/扫描B/对比/执行中）
+	isActive: function(){
+		var info = this.syncInfo || {};
+		return info.enable == '1' && _.includes(['1','2','3','4'], String(info.status));
 	},
 
 	// 刷新统计界面

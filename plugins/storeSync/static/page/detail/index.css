@@ -355,7 +355,7 @@
 }
 
 .artDialog.dialog-storesync .file-missing {
-    opacity: 0.4;
+    opacity: 0.6;
     filter: grayscale(100%);
 }
 .artDialog.dialog-storesync .file-del {

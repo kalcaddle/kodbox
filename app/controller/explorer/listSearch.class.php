@@ -12,16 +12,22 @@ class explorerListSearch extends Controller{
 	}
 	
 	// {search}/key=val@key2=value2;
-	public function listSearch($pathInfo){
+	public function listSearch($pathParse){
 		set_timeout();
 		if( !Action('user.authRole')->authCanSearch() ){
 			show_json(LNG('explorer.noPermissionAction'),false);
 		}
-		return $this->listSearchPath($pathInfo);
+		return $this->listSearchPath($pathParse);
 	}
-	public function listSearchPath($pathInfo){
+	public function listSearchPath($pathParse){
 		$param = array();$paramIn=array();$sourceInfo= array();
-		$this->parseParam($pathInfo,$param,$paramIn,$sourceInfo);
+		$this->parseParam($pathParse,$param,$paramIn,$sourceInfo);
+		
+		$parentParse = KodIO::parse($paramIn['parentPath']);
+		if($parentParse['type'] == KodIO::KOD_SHARE_OUTER ){
+			return IO::init($parentParse['path'])->listPath($pathParse['path']);// 对外联合搜索分享;
+		}
+		
 		if(	isset($param['option']) &&
 			in_array('mutil',$param['option']) && 
 			is_array($param['wordsMutil']) ){
@@ -144,7 +150,7 @@ class explorerListSearch extends Controller{
 		return $listData;
 	}
 	
-	private function parseParam($pathInfo,&$param,&$paramIn,&$sourceInfo){
+	private function parseParam($pathParse,&$param,&$paramIn,&$sourceInfo){
 		$paramCheck = array(
 			'parentPath'=> 'require',
 			'words'		=> 'require',
@@ -157,8 +163,8 @@ class explorerListSearch extends Controller{
 			'fileType'	=> 'require',//folder|ext;
 			"user"		=> 'require',
 		);
-		$pathInfo['param'] = trim($pathInfo['param'],'/');
-		$paramIn = $this->parseSearch($pathInfo['param']);
+		$pathParse['param'] = trim($pathParse['param'],'/');
+		$paramIn = $this->parseSearch($pathParse['param']);
 		$param   = array();
 		foreach ($paramCheck as $key => $checkType) {
 			if( !isset($paramIn[$key]) ) continue;

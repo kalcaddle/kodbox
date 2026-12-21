@@ -16,6 +16,8 @@ return array(
 	'oauth.config.fqDesc'		=> '以下方式要求从客户端能访问到对应网站',
 
 	'oauth.main.loginWith'		=> '使用[0]账号登录',
+	'oauth.main.loginOff'		=> '无效的登录方式',
+	'oauth.main.loginExpired'	=> '登录或绑定状态已失效，请重新发起授权',
 	'oauth.main.backHome'		=> '返回主页',
 	'oauth.main.notLogin'		=> '用户信息异常，或登录已失效',
 	'oauth.main.pageTitle'		=> '账号认证',

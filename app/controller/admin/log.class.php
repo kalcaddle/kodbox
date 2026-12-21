@@ -200,19 +200,18 @@ class adminLog extends Controller{
         $in = $this->in;
         unset($in['URLrouter'],$in['URLremote'],$in['HTTP_DEBUG_URL'],$in['CSRF_TOKEN'],
 			$in['viewToken'],$in['accessToken'],$in[str_replace(".", "/", ACTION)]);
-        // 替换密码参数——也可以直接删除
-        if (isset($in['password']) && !isset($in['salt'])) {
-            $in['password'] = str_repeat('*', strlen($in['password']));
+        // 系统凭证类参数一律掩码：password/salt、找回密码 token、邮箱/短信验证码、
+        // apiSignMake 生成并会落库的 actionToken/actionKey（前者可重放取文件）。
+        $maskKeys = array('password','salt','token','msgCode','checkCode','actionToken','actionKey');
+        foreach ($maskKeys as $maskKey) {
+            if (isset($in[$maskKey]) && is_string($in[$maskKey])) {
+                $in[$maskKey] = str_repeat('*', min(16, strlen($in[$maskKey])));
+            }
+            if (isset($in['_change'][$maskKey]) && is_string($in['_change'][$maskKey])) {
+                $in['_change'][$maskKey] = str_repeat('*', min(16, strlen($in['_change'][$maskKey])));
+            }
         }
-        if (isset($in['_change']['password'])) {
-            $in['_change']['password'] = str_repeat('*', strlen($in['_change']['password']));
-        }
-        // // 凭证类敏感参数: 找回密码token、邮箱/短信验证码、图形验证码——意义不大
-        // foreach (array('token', 'msgCode', 'checkCode') as $sensKey) {
-        //     if (isset($in[$sensKey]) && is_string($in[$sensKey])) {
-        //         $in[$sensKey] = str_repeat('*', strlen($in[$sensKey]));
-        //     }
-        // }
+
         return $in;
     }
 
@@ -395,12 +394,14 @@ class adminLog extends Controller{
                 return;
             }
         }
-        if (strtolower(ACT) == 'fileout') {
-            if(isset($in['type']) && $in['type'] == 'image'){
-                if (isset($in['width']) && $in['width'] == '250') return;
-            }
-            // 该参数由插件打开时filePathLink调用fileOut追加，排除
-            if (isset($in['et'])) return;
+        // // 该参数由插件打开时filePathLink调用fileOut追加，排除——改用缓存标记
+        // if (strtolower(ACT) == 'fileout') {
+        //     if (isset($in['et'])) return;
+        // }
+        // 取文件请求（浏览器预览 / 文档服务器拉原文件）
+        $isFetch = in_array(strtolower(ACT), array('fileout','fileget'));
+        if ($isFetch && _get($in,'type') == 'image') {
+            if (_get($in,'width') == '250') return;
         }
         if (isset($in['download']) && $in['download'] == 1) return; // 分享下载：fileDownload=>fileOut
         if (!$this->checkHttpRange()) return;
@@ -414,6 +415,12 @@ class adminLog extends Controller{
 		$sourceID = $parse['id'];
 		$sourceInfo = Model("Source")->sourceInfo($sourceID);
         if(!$sourceInfo || $sourceInfo['targetType'] == SourceModel::TYPE_SYSTEM) return;
+
+        // 一次打开只记一条：预览页/插件页记录时给该文件打标记，随后对同一文件的原文件请求——
+        // 浏览器预览、onlyoffice拉取，url可能带et/actionToken等，在标记有效期内不再重复记录
+        $marker = 'fileViewMark_' . $sourceID;
+        if ($isFetch && Cache::get($marker)) return;
+        if (!$isFetch) Cache::set($marker, 1, 30);
 
         // 参考sourceEvent.addSystemLog
         $data = array(

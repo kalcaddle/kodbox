@@ -1,6 +1,7 @@
 <div class="io-sync-page">
     <div class="mb-10">
         <button class="kui-btn kui-btn-blue" action-data="add"><b class="font-icon ri-add-circle-line"></b> {{LNG['common.add']}} </button>
+        <span class="ml-5 grey-7">{{LNG['storeSync.main.desc']}}</span>
     </div>
     <div class="content">
 
@@ -10,16 +11,17 @@
             <% var scanInfoA = lastScanInfo(info,'A'); var scanInfoB = lastScanInfo(info,'B'); %>
             <div class="option col-xl-12 col-sm-6 col-lg-4">
                 <div class="opt-body" data="{{window.urlEncode(window.jsonEncode(info))}}">
-                    <div class="opt-header" action-data="dtl">
+                    <!-- title 挂在 opt-header/opt-info 上：整块都可点击查看详情；子节点自带 title 时以子节点为准 -->
+                    <div class="opt-header" action-data="dtl" title="{{LNG['storeSync.task.viewDtl']}}" title-timeout="200">
                         <div class="content">
-                            <div class="left" title="{{LNG['storeSync.task.viewDtl']}}" title-timeout="200">
+                            <div class="left">
                                 <span class="title">{{info.title}}</span>
                                 <i class="font-icon ri-arrow-right-s-line hidden"></i>
                             </div>
                             <div class="right align-right">{{@syncStatus(info)}}</div>
                         </div>
                     </div>
-                    <div class="opt-info" action-data="dtl">
+                    <div class="opt-info" action-data="dtl" title="{{LNG['storeSync.task.viewDtl']}}" title-timeout="200">
                         <div class="content">
                             <div class="left">
                                 <div class="opt">

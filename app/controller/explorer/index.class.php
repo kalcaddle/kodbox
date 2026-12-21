@@ -435,11 +435,17 @@ class explorerIndex extends Controller{
 		if( _get($this->in,'shiftDelete') == '1' ){
 			$toRecycle = false;
 		}
-		$success=0;$error=0;
-		foreach ($list as $val) {
-			$result = Action('explorer.recycleDriver')->removeCheck($val['path'],$toRecycle);
+		$success=0;$error=0;$sourceArray = array();
+		foreach ($list as $item) {
+			$parse  = KodIO::parse($item['path']);
+			if($parse['type'] == KodIO::KOD_SOURCE){
+				$success++;
+				$sourceArray[] = $parse['id'];continue;
+			}
+			$result = Action('explorer.recycleDriver')->removeCheck($item['path'],$toRecycle);
 			$result ? $success ++ : $error ++;
 		}
+		Model('Source')->remove($sourceArray,$toRecycle);
 		$code = $error === 0 ? true:false;
 		$errorLast = IO::getLastError(LNG('explorer.removeFail'));
 		$msg  = $code ? LNG('explorer.removeSuccess') : $errorLast;
@@ -450,20 +456,9 @@ class explorerIndex extends Controller{
 	}
 	// 从回收站删除
 	public function recycleDelete(){		
-		$pathArr = false;
-		if( _get($this->in,'all') ){
-			$recycleList = Model('SourceRecycle')->listData();
-			foreach ($recycleList as $key => $sourceID) {
-				$recycleList[$key] = array("path"=>KodIO::make($sourceID));
-			}
-			$this->taskCopyCheck($recycleList);//彻底删除: children数量获取为0,只能是主任务计数;
-		}else{
-			$dataArr = json_decode($this->in['dataArr'],true);
-			$this->taskCopyCheck($dataArr);
-			$pathArr = $this->parseSource($dataArr);
-		}
-		Model('SourceRecycle')->remove(_get($pathArr,'sourceArr',false));
-		Action('explorer.recycleDriver')->remove(_get($pathArr,'pathArr',false));
+		$listData = $this->recycleListParse();
+		Model('SourceRecycle')->remove($listData['sourceArr']);
+		Action('explorer.recycleDriver')->remove($listData['pathArr']);
 
 		// 清空回收站时,重新计算大小; 一小时内不再处理;
 		Model('Source')->targetSpaceUpdate(SourceModel::TYPE_USER,KodUser::id());
@@ -478,21 +473,9 @@ class explorerIndex extends Controller{
 	}
 	//回收站还原
 	public function recycleRestore(){
-		$pathArr = false;
-		if( _get($this->in,'all') ){
-			$recycleList = Model('SourceRecycle')->listData();
-			foreach ($recycleList as $key => $sourceID) {
-				$recycleList[$key] = array("path"=>KodIO::make($sourceID));
-			}
-			$this->taskCopyCheck($recycleList);
-		}else{
-			$dataArr = json_decode($this->in['dataArr'],true);
-			$this->taskCopyCheck($dataArr);
-			$pathArr = $this->parseSource($dataArr);
-		}
-
-		$fileListDriver = Action('explorer.recycleDriver')->restore(_get($pathArr,'pathArr',false));
-		$fileListSource = Model('SourceRecycle')->restore(_get($pathArr,'sourceArr',false));
+		$listData = $this->recycleListParse();
+		$fileListDriver = Action('explorer.recycleDriver')->restore($listData['pathArr']);
+		$fileListSource = Model('SourceRecycle')->restore($listData['sourceArr']);
 		
 		$fileList 	= array_merge($fileListDriver,$fileListSource);
 		$listTo 	= array();
@@ -503,20 +486,19 @@ class explorerIndex extends Controller{
 		}
 		show_json(LNG('explorer.success'),true,$fileList,array('listTo'=>$listTo)); 
 	}
-	private function parseSource($list){
-		$result = array(
-			'pathArr'	=> array(), 
-			'sourceArr' => array()
-		);
-		foreach ($list as $value) {
-			$parse = KodIO::parse($value['path']);
-			$thePath = $value['path'];// io路径;物理路径;协作分享路径处理保持不变;
-			if($parse['type'] == KodIO::KOD_SOURCE){
-				$result['sourceArr'][] = IO::getPath($value['path']);
-			} else {
-				$result['pathArr'][] = $thePath;
+	private function recycleListParse(){
+		$pathArr  = _get($this->in,'all') ? false:json_decode($this->in['dataArr'],true);
+		$listData = Action('explorer.recycleDriver')->listDataFilter($pathArr);
+		$result   = array('pathArr'=> array(),'sourceArr'=> array());
+		foreach($listData as $item){
+			if($item['sourceID']){
+				$result['sourceArr'][] = $item['sourceID'];
+			}else{
+				$result['pathArr'][] = $item;// io路径;物理路径;协作分享路径处理保持不变;
 			}
 		}
+		Model('Source')->sourceArrayMake($result['sourceArr']);
+		$this->taskCopyCheck($listData);
 		return $result;
 	}
 
@@ -618,11 +600,12 @@ class explorerIndex extends Controller{
 		
 		// 所有操作中,是否有重名覆盖的情况(文件,文件夹都算)
 		$infoMore = array('hasExistAll'=>false,'pathTo'=>$pathTo,'listFrom'=>$list,'listTo'=>array());
+		Model('SourceEvent')->recodeMutil(true);
+		$driverTo = IO::init($pathTo);
 		for ($i=0; $i < count($list); $i++) {
 			$thePath = $list[$i]['path'];
 			$repeatType = $repeat;
 			$ioInfo 	= IO::info($thePath);
-			$driverTo 	= IO::init($this->in['path']);
 			$hasExists  = $driverTo->fileNameExist($driverTo->path,$ioInfo['name']);
 
 			if($copyType == 'copy') {
@@ -650,6 +633,7 @@ class explorerIndex extends Controller{
 			$infoMore['listTo'][] = IO::infoSimple($itemResult);
 			$result[] = $itemResult;
 		}
+		Model('SourceEvent')->recodeMutil(false);
 		$code = $result ? true:false;
 		$msg  = $copyType == 'copy'?LNG('explorer.pastSuccess'):LNG('explorer.cutePastSuccess');
 		

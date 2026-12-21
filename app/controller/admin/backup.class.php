@@ -374,6 +374,54 @@ class adminBackup extends Controller{
 		show_json(($isMyTask ? $task : null), true, $more);
 	}
 
+	/**
+	 * 文件备份运行日志：读取服务器本地 data/temp/log/backup-file 当天日志尾部
+	 * 日志按天写入，单文件超 5MB 会改名为 日期__logH-i-s.php，这里取当天最新的一个。
+	 */
+	public function fileLog(){
+		$date  = (string) _get($this->in, 'date', '');
+		if (!preg_match('/^\d{4}_\d{2}_\d{2}$/', $date)) $date = date('Y_m_d');
+		$limit = intval(_get($this->in, 'lines', 300));
+		if ($limit <= 0)  $limit = 300;
+		if ($limit > 1000) $limit = 1000;
+
+		$file = $this->fileLogFile($date);
+		if (!$file) show_json(LNG('admin.backup.fileLogEmpty'), false);
+		show_json(array(
+			'file'  => basename($file),
+			'date'  => $date,
+			'mtime' => filemtime($file),
+			'lines' => $this->fileLogTail($file, $limit),
+		));
+	}
+	private function fileLogFile($date){
+		$files = glob(LOG_PATH.'backup-file/'.$date.'__log*.php');
+		if (!$files) return false;
+		usort($files, function($a,$b){ return filemtime($b) - filemtime($a); });
+		return $files[0];
+	}
+	private function fileLogTail($file, $limit){
+		$fp = fopen($file, 'rb');
+		if (!$fp) return array();
+		fseek($fp, 0, SEEK_END);
+		$pos  = ftell($fp);
+		$data = '';
+		// 从尾部按块读取，避免把 5MB 日志整体载入内存
+		while ($pos > 0 && substr_count($data, "\n") <= $limit) {
+			$read = min(256 * 1024, $pos);
+			$pos -= $read;
+			fseek($fp, $pos);
+			$data = fread($fp, $read).$data;
+		}
+		fclose($fp);
+		$rows = preg_split('/\r\n|\r|\n/', $data);
+		$rows = array_values(array_filter($rows, function($v){
+			return trim($v) !== '' && strpos($v, '<?php exit;') === false;
+		}));
+		if (count($rows) > $limit) $rows = array_slice($rows, -$limit);
+		return $rows;
+	}
+
     /**
 	 * 还原，禁止任何操作——未实现
 	 * @return void

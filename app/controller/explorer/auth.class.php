@@ -434,6 +434,14 @@ class explorerAuth extends Controller {
 		if( $sharePath == $sourceID && $method =='remove' ){
 			return $this->errorMsg("source share root can't remove !");
 		}
+		if($shareInfo['sourceID'] == '0'){
+			$pathInfo = array('path'=>$shareInfo['sourcePath'].$sourceID);
+		}else{
+			$pathInfo = Model('Source')->sourceInfo($sourceID ? $sourceID : $shareInfo['sourceID']);
+		}
+		if(!Action('explorer.userShare')->shareIncludeCheck($shareInfo,$pathInfo)){
+			return $this->errorMsg(LNG('explorer.share.notExist'));
+		}
 		
 		// 自己协作分享的内容; 权限同自己拥有的权限;
 		if($shareInfo['userID'] == $userID){
@@ -441,10 +449,10 @@ class explorerAuth extends Controller {
 			if( $sourceInfo['targetType'] == 'user' && $sourceInfo['targetID'] == $userID ){
 				return Action('user.authRole')->canCheckRole($method);
 			}
-			if(!$shareInfo['sourceInfo']['auth']){ // 自己内部协作分享 io路径(拥有后台存储管理权限的角色)
+			if(!$sourceInfo['auth']){ // 自己内部协作分享 io路径(拥有后台存储管理权限的角色)
 				return Action('explorer.authUser')->can($shareInfo['sourcePath'],$method,$shareInfo['userID']);
 			}
-			return $this->checkAuthMethod($shareInfo['sourceInfo']['auth']['authValue'],$method);
+			return $this->checkAuthMethod($sourceInfo['auth']['authValue'],$method);
 		}
 
 		// 分享时间处理;
@@ -464,26 +472,8 @@ class explorerAuth extends Controller {
 			$tips = '('.$userInfo['name'].' - '.LNG('common.noPermission').')';
 			return $this->errorMsg(LNG('explorer.share.notExist').$tips);
 		}
-		
-		// 物理路径,io路径;
-		if($shareInfo['sourceID'] == '0'){
-			$sharePath = KodIO::clear($shareInfo['sourcePath']);
-			$thisPath  = KodIO::clear($shareInfo['sourcePath'].$sourceID);
-			if(substr($thisPath,0,strlen($sharePath)) != $sharePath) return false;
-			return $this->checkAuthMethod($shareInfo['auth']['authValue'],$method);
-		}
-		
-		if (!$sourceID) $sourceID = $shareInfo['sourceID'];
-		$sourceInfo = Model('Source')->sourceInfo($sourceID);
-		$parent = Model('Source')->parentLevelArray($sourceInfo['parentLevel']);
-		array_push($parent,$sourceID);
-		
-		if(!$sourceInfo || !in_array($sourceID,$parent) ){
-			return $this->errorMsg(LNG('explorer.share.notExist'));
-		}
-		// 自己的分享，不判断权限；协作中添加了自己或自己所在的部门；
-		if( $sourceInfo['targetType'] == SourceModel::TYPE_USER && 
-			$sourceInfo['targetID'] == $userID ){
+		if($pathInfo['sourceID'] && $pathInfo['targetType'] == SourceModel::TYPE_USER && 
+			$pathInfo['targetID'] == $userID ){
 			return true;
 		}
 		return $this->checkAuthMethod($shareInfo['auth']['authValue'],$method);

@@ -252,7 +252,7 @@ $config['settingSystemDefault'] = array(
 										// https://en.wikipedia.org/wiki/Date_format_by_country
 
 	'fileEncryption'	=> 'all',		// all-全加密;keepExt-加密文件名保留扩展名;keepName-不加密;
-	'passwordErrorLock'	=> '1',			// 密码连续错误锁定账号开关; 某账号连续输入5次后锁定30s后才能登录;
+	'passwordErrorLock'	=> '1',			// 密码连续错误锁定账号开关; 某账号连续输入5次后锁定60s后才能登录;
 	'passwordLockNumber'=> '5',			// 密码连续错误允许次数;
 	'passwordLockTime'	=> '60',		// 密码连续错误锁定时间;
 	
@@ -284,8 +284,8 @@ $config['settingSystemDefault'] = array(
 	'shareLinkAllowGuest'			=> '1',		// 外链分享允许未登录游客访问
 	'shareLinkUserDisableSkip'		=> '1',		// 账号被禁用时,屏蔽该用户的外链分享
 	'shareLinkAllowEdit'			=> '1',		// 外链允许允许启用编辑
-	'shareOutAllowSend'				=> '1',		// 允许联合分享到外部站点;
-	'shareOutAllowRecive'			=> '1',		// 允许联合分享接收外部站点的分享推送;
+	'shareOutAllowSend'				=> '0',		// 允许联合分享到外部站点;
+	'shareOutAllowRecive'			=> '0',		// 允许联合分享接收外部站点的分享推送;
 	'shareOutSiteSafe' 				=> '',		// 联合分享,授信站点;
 	'shareOutSiteApiKey' 			=> '',		// 联合分享,授信站点自己的apiKey;访问后台自动生成;
 	'desktopAppDisable'				=> '',		// 桌面默认快捷方式入口隐藏项;

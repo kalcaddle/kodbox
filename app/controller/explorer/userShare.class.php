@@ -221,6 +221,10 @@ class explorerUserShare extends Controller{
 		$notExist = array();
 		foreach($shareList as $shareItem) {
 			if(!$shareItem) continue;
+			if(Model('SystemOption')->get('shareOutAllowRecive') != '1'){ // 未开启--允许接收外部站点的分享--不显示;
+				if(startWith($shareItem['sourcePath'],'share@')){continue;}
+			}
+			
 			$timeout = intval(_get($shareItem,'options.shareToTimeout',0));
 			if($timeout > 0 && $timeout < time()) continue;// 过期内容;
 			if($shareItem['sourceID'] == '0'){// 物理路径,io路径;
@@ -363,29 +367,18 @@ class explorerUserShare extends Controller{
 	}
 	
 	// 检测附带文档是否归属于该分享;
-	private function shareIncludeCheck($shareInfo,$sourceInfo){
-		// pr_trace($shareInfo,$sourceInfo);exit;
-		if(!$shareInfo || !$sourceInfo) return false;
-		
-		// 物理路径,io路径;
+	public function shareIncludeCheck($shareInfo,$pathInfo){
+		// pr_trace($shareInfo,$pathInfo);exit;
+		if(!$shareInfo || !$pathInfo) return false;
 		if($shareInfo['sourceID'] == '0'){
-			$sharePath = KodIO::clear($shareInfo['sourcePath']);
-			$thisPath  = KodIO::clear($sourceInfo['path']);
-			if(substr($thisPath,0,strlen($sharePath)) != $sharePath) return false;
-			return true;
+			$sharePath  = rtrim(KodIO::clear($shareInfo['sourcePath']),'/').'/';
+			$targetPath = rtrim(KodIO::clear($pathInfo['path']),'/').'/';
+			return strpos($targetPath,$sharePath) === 0;
 		}
 		
-		$shareSource = $shareInfo['sourceInfo'];
-		// 分享目标为文件,追加子内容必须是自己;
-		if( $shareSource['type'] == 'file' &&
-			$shareSource['sourceID'] != $sourceInfo['sourceID']){
-			return false; 
-		}
-		if( $shareSource['type'] == 'folder' &&
-			strpos($sourceInfo['parentLevel'],$shareSource['parentLevel']) !== 0 ){
-			return false; 
-		}
-		return true;
+		if($shareInfo['sourceID'] == $pathInfo['sourceID']) return true;
+		$parents = Model('Source')->parentLevelArray($pathInfo['parentLevel']);
+		return in_array($shareInfo['sourceID'],$parents);
 	}
 	
 	public function sharePathList($parseInfo){

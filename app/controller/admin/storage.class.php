@@ -1,6 +1,7 @@
 <?php
 
 class adminStorage extends Controller {
+	private $model;
     public function __construct() {
         parent::__construct();
         $this->model = Model('Storage');
@@ -131,19 +132,30 @@ class adminStorage extends Controller {
 		}
 		Cache::remove($taskId);
 
-		// 2.删除存储
-		$done = isset($this->in['done']) ? true : false;
-		// 备份数据没有数据库记录，需单独处理
-		if (!$done && $action == 'remove') {
-			if (Model('Backup')->findByKey('io', $id)) {
+		// 2.存储必须存在；默认/系统存储不允许删除、迁移
+		$info = $this->model->listData($id);
+		if (!$info) {
+			show_json(LNG('explorer.error'), false);
+		}
+		if ($info['default'] == '1' || $info['system'] == '1') {
+			show_json(LNG('admin.storage.delDefaultTips'), false);
+		}
+
+		// 删除存储
+		$done = isset($this->in['done']) && $this->in['done'] == '1';
+		// 备份数据没有数据库记录，需单独处理：迁移会掏空备份数据，直接拒绝；删除需二次确认
+		if (Model('Backup')->findByKey('io', $id)) {
+			if ($action == 'move') {
+				show_json(LNG('admin.storage.delStoreTips'), false);
+			}
+			if (!$done) {
 				show_json(LNG('admin.storage.ifRmBakNow'), false, 100110);
 			}
 		}
 		// 存储中有file记录，先迁移文件再删除存储，否则直接删除存储
 		$res = Model('File')->where(array('ioType' => $id))->field(array('count(*)'=>'cnt','sum(size)'=>'size'))->find();
 		$GLOBALS['IO_FILE_RES'] = $res;	// 避免后面再次查询（数据量大时比较耗时）
-		if(intval($res['cnt'])) {
-			$info = $this->model->listData($id);
+		if(intval($res['cnt']) > 0) {
 			$chks = $this->model->checkConfig($info,true);
 			// 存储无法链接，确认后直接删除
 			if ($chks !== true) {

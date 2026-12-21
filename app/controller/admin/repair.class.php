@@ -683,6 +683,7 @@ class adminRepair extends Controller {
 	// 指定sourceID重置对应目录大小
 	public function resetSizeById($echo=true){
 		KodUser::checkRoot();
+		ignore_timeout();
 		$id = $this->in['sourceID'];
 		if(!$id) return;
 		model('Source')->folderSizeResetChildren($id);

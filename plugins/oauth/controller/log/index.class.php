@@ -3,6 +3,7 @@
  * 日志相关
  */
 class oauthLogIndex extends Controller {
+    public $pluginName;
     public function __construct() {
 		parent::__construct();
 		$this->pluginName = 'oauthPlugin';
@@ -35,8 +36,8 @@ class oauthLogIndex extends Controller {
 
     /**
      * 日志类型
-     * @param [type] $data
-     * @return void
+     * @param array $data
+     * @return array
      */
     public function logType($data) {
         foreach($data['data'] as &$item) {
@@ -53,8 +54,8 @@ class oauthLogIndex extends Controller {
 
     /**
      * 日志列表
-     * @param [type] $data
-     * @return void
+     * @param array $data
+     * @return array
      */
     public function logList($data) {
         $action = array(
@@ -64,7 +65,7 @@ class oauthLogIndex extends Controller {
         foreach($data['data'] as $i => &$item) {
             $type = $item['type'];
             if (isset($action[$type])) $item['title'] = $action[$type];
-		}
+		};unset($item);
         return $data;
     }
 

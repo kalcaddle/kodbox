@@ -44,30 +44,82 @@ class storeSyncPlugin extends PluginBase{
 		$syncAct->updateTask($status);
 		$syncAct->initDbTable($status);
 	}
-	// 插件更新-新增表字段
+	// 插件更新-新增表字段（历史所有补列统一在这里：表名 => [字段 => 定义]）
 	public function onUpdate(){
 		KodUser::checkLogin();
-		// TODO 更新需要清除缓存，否则db缓存会导致查询结果异常
-		if (!$this->alterTblCol('manualLock') || 
-			!$this->alterTblCol('relPath', 'scan_queue')) {
+		if (!$this->updateTblCols()) {
 			show_json(LNG('storeSync.main.alterTblErr'), false);
 		}
 		return true;
 	}
-	// 追加表字段
-    private function alterTblCol($key, $table=''){
-		$table  = 'plugin_storesync' . ($table ? '_'.$table : '');	// 直接用$this->model->getTableName/getDbFields报错
-		$fields = Model($table)->getDbFields();
-		if (in_array($key, $fields)) return true;
-		try {
-			Model($table)->execute("ALTER TABLE `{$table}` ADD COLUMN {$key} TEXT");
-		} catch (Exception $e) {
-			$msg = $e->getMessage();
-			if (stripos($msg, 'Duplicate column') !== false) return true;	// 获取的字段列表可能有缓存
-			write_log("追加表字段失败：{$key}, ".$msg, 'storesync');
-            return false;
+	private function updateTblCols(){
+		$tables = array(
+			'plugin_storesync' => array(
+				'manualLock' => 'TEXT',
+				'timeType'   => "tinyint(1) NOT NULL DEFAULT '0'",
+				'timeFrom'   => "varchar(5) NOT NULL DEFAULT '22:00'",
+				'timeTo'     => "varchar(5) NOT NULL DEFAULT '08:00'",
+			),
+			'plugin_storesync_scan_queue' => array(
+				'relPath' => 'TEXT',
+			),
+		);
+		foreach ($tables as $table => $cols) {
+			try {
+				$fields = Model($table)->getDbFields();
+				if (!is_array($fields)) $fields = array();
+				$added = false;
+				foreach ($cols as $key => $def) {
+					if (in_array($key, $fields)) continue;
+					try {
+						Model($table)->execute("ALTER TABLE `{$table}` ADD COLUMN `{$key}` {$def}");
+						$added = true;
+					} catch (Exception $e) {
+						if (stripos($e->getMessage(), 'Duplicate column') !== false) { $added = true; continue; }	// 字段缓存可能过期
+						write_log("追加表字段失败：{$table}.{$key}, ".$e->getMessage(), 'storesync');
+						return false;
+					}
+				}
+				// 表结构变了：清掉 Model 字段缓存，否则本请求/后续请求的字段列表仍是旧结构，新字段会被过滤掉
+				if ($added) $this->clearTblFieldCache($table);
+			} catch (Exception $e) {
+				write_log("追加表字段失败：{$table}, ".$e->getMessage(), 'storesync');
+				return false;
+			}
 		}
-        return true;
+		return true;
+	}
+	// 表结构变更后清掉 Model 字段缓存并重新读取（DB_FIELDS_CACHE 开启时）
+	private function clearTblFieldCache($table){
+		if (!think_config('DB_FIELDS_CACHE')) return;
+		// 字段缓存按 Model 类名存（如 syncModel → sync.php），只删表名对应的 key 清不干净；
+		// 内核 updateDev.php 更新表结构后也是整目录清掉，这里沿用同样做法（按需重建）。
+		del_dir(TEMP_PATH . '_fields');
+		$model = Model($table);
+		if ($model && method_exists($model, 'flush')) $model->flush();
+	}
+
+	/**
+	 * 校验并规范化任务执行时间设置
+	 * @param mixed  $timeType 0-全天,1-指定时间段
+	 * @param string $timeFrom 开始时间 H:i
+	 * @param string $timeTo   结束时间 H:i（允许跨夜，如 22:00~08:00）
+	 * @return array|false array('timeType','timeFrom','timeTo')；false=设置无效
+	 */
+	private function checkTime($timeType, $timeFrom, $timeTo){
+		if ($timeType != '1') {
+			return array('timeType' => 0, 'timeFrom' => '22:00', 'timeTo' => '08:00');
+		}
+		if (!is_scalar($timeFrom) || !is_scalar($timeTo)) return false;
+		$from = $this->parseHm($timeFrom);
+		$to   = $this->parseHm($timeTo);
+		if ($from === false || $to === false || $from === $to) return false;	// 起止相同视为无效（不能选 24 小时）
+		return array('timeType' => 1, 'timeFrom' => $from, 'timeTo' => $to);
+	}
+	private function parseHm($str){
+		$str = trim((string)$str);
+		if (!preg_match('/^([01]?\d|2[0-3]):([0-5]\d)$/', $str, $m)) return false;
+		return sprintf('%02d:%02d', intval($m[1]), intval($m[2]));
 	}
 
 	public $model;
@@ -116,6 +168,7 @@ class storeSyncPlugin extends PluginBase{
 	 * @return void
 	 */
 	public function get(){
+		$this->checkAuth();
 		$list = $this->model->syncList();
 		if (!$list) $list = array();
 		foreach ($list as &$info) {
@@ -130,6 +183,7 @@ class storeSyncPlugin extends PluginBase{
 	 * @return void
 	 */
 	public function getInfo() {
+		$this->checkAuth();
 		$syncID = Input::get('syncID', 'int');
 		$info = $this->model->syncList($syncID);
 		if (!empty($info)) {
@@ -280,12 +334,21 @@ class storeSyncPlugin extends PluginBase{
 			'isBidi'	=> array('default' => null),
 			'rptType'	=> array('default' => 1),
 			'enable'	=> array('default' => 1),
+			'timeType'	=> array('default' => '0'),
+			'timeFrom'	=> array('default' => ''),
+			'timeTo'	=> array('default' => ''),
 		));
 		foreach (array('pathA', 'pathB') as $key) {
 			if (!IO::isFolder($data[$key])) {
 				show_json(LNG('storeSync.main.invalidPath').'-'.$key, false);
 			}
 		}
+		// 任务执行时间段：timeType=1 时 timeFrom/timeTo 必填且格式为 H:i；允许跨夜
+		$time = $this->checkTime(_get($data, 'timeType', '0'), _get($data, 'timeFrom', ''), _get($data, 'timeTo', ''));
+		if ($time === false) {
+			show_json(LNG('storeSync.main.errTimeRange'), false);
+		}
+		$data = array_merge($data, $time);
 		// 防止同步死循环：同路径、父子目录、重复任务对、共享写入端、循环依赖
 		if ($this->isPathConflict($data['pathA'], $data['pathB'], $data['isBidi'] == '1')) {
 			show_json(LNG('storeSync.main.errLoopPath'), false);
@@ -306,8 +369,24 @@ class storeSyncPlugin extends PluginBase{
 			'isBidi'	=> array('default' => null),
 			'rptType'	=> array('default' => null),
 			'enable'	=> array('default' => null),
+			'timeType'	=> array('default' => null),
+			'timeFrom'	=> array('default' => null),
+			'timeTo'	=> array('default' => null),
 		));
 		$syncID = Input::get('syncID', 'int');
+		// 执行时间字段：未提交的字段沿用原值；提交了任一字段才校验并规范化
+		if ($syncID && (isset($data['timeType']) || isset($data['timeFrom']) || isset($data['timeTo']))) {
+			$info = $this->model->syncList($syncID);
+			$time = $this->checkTime(
+				isset($data['timeType']) ? $data['timeType'] : _get($info, 'timeType', '0'),
+				isset($data['timeFrom']) ? $data['timeFrom'] : _get($info, 'timeFrom', ''),
+				isset($data['timeTo'])   ? $data['timeTo']   : _get($info, 'timeTo', '')
+			);
+			if ($time === false) {
+				show_json(LNG('storeSync.main.errTimeRange'), false);
+			}
+			$data = array_merge($data, $time);
+		}
 
 		$res = $this->model->syncEdit($syncID, $data);
 		$this->showJson($res);
@@ -424,6 +503,7 @@ class storeSyncPlugin extends PluginBase{
 	 * @return void
 	 */
 	public function fileList(){
+		$this->checkAuth();
 		$data = Input::getArray(array(
 			'syncID' => array('check'	=> 'int'),
 			'status' => array('default' => ''),

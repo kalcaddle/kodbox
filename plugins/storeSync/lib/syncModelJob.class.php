@@ -72,6 +72,47 @@ class syncModelJobQueue {
 	}
 
 	/**
+	 * 查找 A/B 两端同时新增的同名文件（基线无记录，两侧 scan_cache 都有）
+	 * 双向同步时按 mtime 较新的一侧为准，生成 CONFLICT_A_WINS / CONFLICT_B_WINS（与「两端都修改」的冲突规则一致）。
+	 * 必须排在 sideCreate 之前执行：先 INSERT IGNORE 占住 (syncID,path) 唯一键，后续 CREATE 指令自动被忽略。
+	 * 用 scan_cache(A) 的主键分页。
+	 * @param integer $syncID
+	 * @return array
+	 */
+	public function sideBothNew($syncID, $lastId=0, $limit=5000){
+		$batch = Model($this->tableScan)->field('id')->where(array(
+			'syncID' => $syncID,
+			'side'   => 'A',
+			'id'     => array('>', $lastId)
+		))->order('id asc')->limit($limit)->select();
+		if (empty($batch)) return array('affect' => 0, 'lastId' => $lastId);
+
+		$lastId = _get(end($batch),'id');
+		$idList = implode(',', array_to_keyvalue($batch, '', 'id'));
+
+		$time = time();
+		$sql = "INSERT IGNORE INTO {$this->tableName} (syncID, action, path, srcMtime, srcSize, status, createTime, modifyTime)
+			SELECT
+				sca.syncID,
+				CASE WHEN sca.mtime >= scb.mtime THEN 'CONFLICT_A_WINS' ELSE 'CONFLICT_B_WINS' END AS action,
+				sca.path,
+				CASE WHEN sca.mtime >= scb.mtime THEN sca.mtime ELSE scb.mtime END AS srcMtime,
+				CASE WHEN sca.mtime >= scb.mtime THEN sca.size ELSE scb.size END AS srcSize,
+				0 AS status,
+				{$time} AS createTime,
+				{$time} AS modifyTime
+			FROM {$this->tableScan} sca
+			INNER JOIN {$this->tableScan} scb ON scb.syncID = sca.syncID AND scb.side = 'B' AND scb.path = sca.path
+			LEFT JOIN {$this->tableFile} f ON f.syncID = sca.syncID AND f.path = sca.path
+			WHERE sca.id IN ({$idList})
+				AND sca.isFolder = 0
+				AND scb.isFolder = 0
+				AND f.path IS NULL";
+		$affect = $this->model->execute($sql);
+		return array('affect' => $affect, 'lastId' => $lastId);
+	}
+
+	/**
 	 * 查找 A/B 端修改的文件
 	 * A端已修改：file有，scan_cache.A有且mtime/size不同；scan_cache.B有且mtime/size相同，或scan_cache.B无 (被删除)
 	 * B端已修改：同上，相反
@@ -247,7 +288,7 @@ class syncModelJobQueue {
 	 * @param integer $limit
 	 * @return array
 	 */
-	public function getJobList($syncID, $lastId = 0, $limit = 500) {
+	public function getJobList($syncID, $limit = 500) {
 		// 1. 拉取需重试任务
 		// 1.1 status=3(失败待重试)，直接拉取——update: 间隔60秒，避免失败任务频繁重试
 		$failJobs = $this->model->where(array(
@@ -268,11 +309,13 @@ class syncModelJobQueue {
 		$retryJobs = array_merge($failJobs, $zombieJobs);
 
 		// 2.拉取新任务；排序：先新建后删除、先子目录（最长）后父目录
+		// 注意：这里的排序键（action 优先级、path 长度、id）与 id 顺序并不一致，不能再用 id > lastId
+		// 作为游标分页：本批里 id 最大的任务处理完后，排序靠前但 id 更小的任务会被永久跳过（任务卡在 status=4）。
+		// 执行过的任务会变成 status=2/3/9，不再命中 status=0，因此每次直接按排序取剩余 status=0 的前 N 条即可。
 		$retryCnt = count($retryJobs);
 		$newJobs = $this->model->where(array(
 			'syncID'	=> $syncID,
 			'status'	=> 0,
-			'id'		=> array('>', $lastId)
 		))->order("CASE WHEN action LIKE 'MKDIR%' THEN 0 WHEN action LIKE 'RMDIR%' THEN 2 ELSE 1 END, LENGTH(path) DESC, id asc")->limit($limit - $retryCnt)->select();
 		if (!$newJobs) $newJobs = array();
 
