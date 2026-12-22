@@ -435,7 +435,7 @@ class explorerAuth extends Controller {
 			return $this->errorMsg("source share root can't remove !");
 		}
 		if($shareInfo['sourceID'] == '0'){
-			$pathInfo = array('path'=>$shareInfo['sourcePath'].$sourceID);
+			$pathInfo = array('path'=>rtrim($shareInfo['sourcePath'], '/').'/'.ltrim((string)$sourceID,'/'));
 		}else{
 			$pathInfo = Model('Source')->sourceInfo($sourceID ? $sourceID : $shareInfo['sourceID']);
 		}

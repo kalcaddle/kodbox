@@ -16,7 +16,23 @@ class storeSyncPlugin extends PluginBase{
 		));
 	}
 	public function echoJs(){
+		$this->ensureInstalled();
 		$this->echoFile('static/main.js');
+	}
+
+	// 确认数据表创建-安装
+	public function ensureInstalled(){
+		static $installChecked = false;
+		if ($installChecked) return;
+		$installChecked = true;
+		// 已装好则不再查表/写库；停用态由内核拦截请求，不会走到这里
+		$act = Action($this->pluginName . "Plugin.index.index");
+		if ($act->isInstall()) return;
+		$act->checkInstall();
+		// 系统默认安装不走 onChangeStatus，建表成功后要补登记计划任务
+		if ($act->isInstall()) {
+			$act->updateTask(1);
+		}
 	}
 
 	public function driver($path){
@@ -134,10 +150,12 @@ class storeSyncPlugin extends PluginBase{
 	}
 	private function loadModelNow(){
 		if($this->model) return;
-		include($this->pluginPath.'lib/syncModel.class.php');
-		include($this->pluginPath.'lib/syncModelScan.class.php');
-		include($this->pluginPath.'lib/syncModelJob.class.php');
-		include($this->pluginPath.'lib/syncModelFile.class.php');
+		$this->ensureInstalled();
+		// include_once：checkInstall 里 Action(pluginName) 会重入插件构造、再次走到这里
+		include_once($this->pluginPath.'lib/syncModel.class.php');
+		include_once($this->pluginPath.'lib/syncModelScan.class.php');
+		include_once($this->pluginPath.'lib/syncModelJob.class.php');
+		include_once($this->pluginPath.'lib/syncModelFile.class.php');
 
 		$this->model 			= new syncModel($this);
 		$this->modelScanQueue  	= new syncModelScanQueue($this);

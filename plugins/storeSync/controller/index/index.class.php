@@ -43,7 +43,7 @@ class storeSyncIndexIndex extends Controller {
 			if(!$this->isInstall()){show_json($error,false);}
 		}
 	}
-	private function checkInstall(){
+	public function checkInstall(){
 		if($this->isInstall()) return;
 		$tableHas = 'plugin_storesync';
 		$tables = Model()->db()->getTables();
@@ -64,7 +64,7 @@ class storeSyncIndexIndex extends Controller {
 	private function installSet($set){
 		Model('SystemOption')->set('installDB',$set,'storeSync');
 	}
-	private function isInstall($set = false){
+	public function isInstall($set = false){
 		return Model('SystemOption')->get('installDB','storeSync') == '1';
 	}
 

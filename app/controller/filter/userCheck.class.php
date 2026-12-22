@@ -7,7 +7,7 @@
  * 登录ip白名单处理; 只检验拦截登录接口;
  */
 class filterUserCheck extends Controller {
-	private $options = array();
+	public $options = array();
 	function __construct() {
 		parent::__construct();
 	}

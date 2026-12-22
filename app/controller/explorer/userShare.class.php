@@ -348,7 +348,7 @@ class explorerUserShare extends Controller{
 	public function sharePathInfo($shareID,$sourceID=false,$withChildren=false){
 		$shareInfo = $this->model->getInfo($shareID);
 		if($shareInfo['sourceID'] == '0'){
-			$truePath = KodIO::clear($shareInfo['sourcePath'].$sourceID);
+			$truePath = KodIO::clear(rtrim($shareInfo['sourcePath'],'/').'/'.ltrim((string)$sourceID,'/'));
 			// $sourceInfo = IO::info($truePath);
 			$sourceInfo = array('path'=>$truePath);
 		}else{
@@ -388,7 +388,7 @@ class explorerUserShare extends Controller{
 		
 		// 物理路径,io路径;
 		if($shareInfo['sourceID'] == '0'){
-			$truePath = KodIO::clear($shareInfo['sourcePath'].$parseInfo['param']);
+			$truePath = KodIO::clear(rtrim($shareInfo['sourcePath'],'/').'/'.ltrim((string)$parseInfo['param'],'/'));
 			$sourceInfo = $this->sharePathInfoCheck($truePath,$shareInfo);
 			if(!$sourceInfo) return false;
 			$list = IO::listPath($truePath);
