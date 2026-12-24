@@ -9,6 +9,8 @@
 class webdavServer {
 	public $lastError = '';
 	public $method = '';
+	private static $putTempFiles = array();
+	private static $putShutdownRegistered = false;
 	public function __construct($root,$DAV_PRE_PATH) {
 		$this->root = $root;
 		$this->initPath($DAV_PRE_PATH);
@@ -307,15 +309,35 @@ class webdavServer {
 	public function httpPUT() {
 		$tempFile = $this->uploadFileLocal();
 		if($tempFile){
-			$code = 204; 
+			$code = 204;
+			$this->registerPutTempFile($tempFile);
 		}else{
 		    $tempFile = '';
 			$code = 201;
 		}
 		$result = $this->pathPut($this->path,$tempFile);
-		@unlink($tempFile);
+		if($tempFile){$this->cleanupPutTempFile($tempFile);}
 		if($result == false){$code = 404;}
 		return array("code"=>$code);
+	}
+	private function registerPutTempFile($tempFile){
+		if(!$tempFile){return;}
+		self::$putTempFiles[$tempFile] = true;
+		if(!self::$putShutdownRegistered){
+			self::$putShutdownRegistered = true;
+			register_shutdown_function(array(__CLASS__, 'shutdownCleanupPutTemp'));
+		}
+	}
+	private function cleanupPutTempFile($tempFile){
+		if(!$tempFile){return;}
+		unset(self::$putTempFiles[$tempFile]);
+		if(is_file($tempFile)){@unlink($tempFile);}
+	}
+	public static function shutdownCleanupPutTemp(){
+		foreach(self::$putTempFiles as $tempFile => $_){
+			unset(self::$putTempFiles[$tempFile]);
+			if(is_file($tempFile)){@unlink($tempFile);}
+		}
 	}
 	
 	public function uploadFileTemp(){
@@ -326,13 +348,22 @@ class webdavServer {
 		$dest 	= TEMP_FILES.'upload_dav_'.rand_string(32);mk_dir(TEMP_FILES);
 		$outFp 	= @fopen($dest, "wb");
 		$in  	= @fopen("php://input","rb");
-		if(!$in || !$outFp){@unlink($dest);return false;} 	
-		while(!feof($in)) {
-			fwrite($outFp, fread($in, 1024*200));
+		if(!$in || !$outFp){
+			if(is_resource($in)){@fclose($in);}
+			if(is_resource($outFp)){@fclose($outFp);}
+			@unlink($dest);
+			return false;
 		}
-		fclose($in);fclose($outFp);
+		$this->registerPutTempFile($dest);
+		while(!feof($in)) {
+			$chunk = fread($in, 1024*200);
+			if($chunk === false || $chunk === ''){break;}
+			fwrite($outFp, $chunk);
+		}
+		@fclose($in);@fclose($outFp);
 		if(@filesize($dest) > 0) return $dest;
-		@unlink($dest);return false;
+		$this->cleanupPutTempFile($dest);
+		return false;
 	}
 
 	

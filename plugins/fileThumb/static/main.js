@@ -1,5 +1,12 @@
 // imageExifPlugin
 kodReady.push(function(){
+	// 视频转码能力，供 DPlayer 等播放器动态追加可转码格式;
+	G.fileThumbOption = {
+		videoConvert: {
+			enabled: "{{config.videoConvert}}" == '1',
+			extensions: "{{config.videoConvertType}}"
+		}
+	};
 	//打开方式关联; fileShowView 预览文件处理掉;
 	LNG.set(jsonDecode(urlDecode("{{LNG}}")));
 	Events.bind('explorer.kodApp.before',function(appList){
@@ -47,6 +54,7 @@ kodReady.push(function(){
 	var autoPlayFast = "{{config.videoPlayType}}" == 'normal';
 	var videoLoadSmall = function(filePath,kodApp,$target,success){
 		var timeout = 1000,delay = false,retry = false;
+		var limitWait = 3000,limitRetryMax = 20,limitRetry = 0;
 		var lastAjax = false;
 		var request  = function(){
 			var api = API_URL('plugin/fileThumb/videoSmall','noOutput=1'+(retry?'&retry=1':'')+'&path='+urlEncode(filePath));
@@ -64,7 +72,12 @@ kodReady.push(function(){
 					tipsProgress(runInfo.msg,runInfo.data);
 					delay = setTimeout(request,timeout);return;
 				}
-				if(runInfo.status == status.STATUS_IGNORE){runInfo.msg = '';}
+				// 任务数达到上限时，稍后自动重试（最多约60秒），避免刚并入格式的文件直接播不了
+				if(runInfo.status == status.STATUS_LIMIT && limitRetry < limitRetryMax){
+					limitRetry++;
+					tips(runInfo.msg,runInfo,true);
+					delay = setTimeout(request,limitWait);return;
+				}
 				tips(runInfo.msg,runInfo);
 				success(false);
 			}});
@@ -78,12 +91,12 @@ kodReady.push(function(){
 		kodApp.bind('vedioOnClose',onClose);
 		
 		var $progress = false;
-		var tips = function(message,runInfo){
+		var tips = function(message,runInfo,keepWait){
 			if($progress){
 				$progress.hide().fadeOut(200,function(){
 					$progress.remove();$progress = false;
 				});
-				onClose();
+				if(!keepWait){onClose();}
 			}
 			if(!message) return;
 			
@@ -156,4 +169,3 @@ kodReady.push(function(){
 	}
 	if(!$.hasKey('plugin.fileThumb.style')){loadStyle();}
 });
-

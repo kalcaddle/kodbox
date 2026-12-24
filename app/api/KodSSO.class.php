@@ -49,7 +49,7 @@ class KodSSO{
 		if(!$token) return false;
 		$timeStart = microtime(true);
 		$uri = 'user/sso/apiCheckToken&kodTokenApi='.$token.'&appName='.$appName;
-		$cacheKey  = md5($uri);
+		$cacheKey  = 'kodsso_'.md5($uri);
 		$cacheData = self::cacheGet($cacheKey);
 		if(is_array($cacheData)){
 			self::cacheSet($cacheKey,$cacheData,3600);
@@ -58,21 +58,15 @@ class KodSSO{
 		
 		$res = '';
 		$phpBin = self::phpBin();
-		if(!$phpBin || !function_exists('shell_exec')){return false;}
 		if($phpBin && function_exists('shell_exec')){
 			$BASIC_PATH = str_replace('\\','/',dirname(dirname(dirname(__FILE__)))).'/';
 			$command = $phpBin.' '.$BASIC_PATH.'index.php '.escapeshellarg($uri);
 			$res = shell_exec($command);
-		}
-		if(!$res || substr(trim($res),0,1) != '{' ){ // 避免命令行调用返回错误的问题; 
-			$url = $host.'?'.$uri;
-			$context = stream_context_create(array(
-				'http'	=> array('timeout' => 2,'method'=>"GET"),
-				"ssl" 	=> array("verify_peer"=>false,"verify_peer_name"=>false)
-			));
-			if(strstr($url,'../')){return false;}
-			$res = file_get_contents($url,false,$context);
-		}
+		}else{
+			echo 'shell_exec is disabled!';exit;
+		}		
+		if(!$res){echo 'api run error!';exit;}
+		
 		// var_dump(microtime(true) - $timeStart,$host.'?'.$uri,$res);exit;
 		$userInfo = @json_decode($res,true);
 		if( $userInfo && is_array($userInfo) ){

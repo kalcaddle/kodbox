@@ -2,7 +2,7 @@
 	"id":"fileThumb",
 	"name":"{{LNG['fileThumb.meta.name']}}",
 	"title":"{{LNG['fileThumb.meta.title']}}",
-	"version":"2.27",
+	"version":"2.28",
 	"category":"file,media",
 	"source":{
 		"icon":"{{pluginHost}}static/icon.png"
@@ -170,7 +170,7 @@
 		},
 		"videoConvertLimit":{
 			"type":"number",
-			"value":"50","titleRight":"MB",
+			"value":"10","titleRight":"MB",
 			"display":"{{LNG['fileThumb.config.videoSizeLimit']}}",
 			"desc":"{{LNG['fileThumb.config.videoSizeLimitDesc']}}"
 		},
@@ -188,7 +188,7 @@
 		},
 		"videoConvertType":{
 			"type":"tags",
-			"value":"3gp,avi,mp4,m4v,mov,mpg,mpeg,mpe,mts,m2ts,wmv,ogv,webm,vob,flv,f4v,mkv,rmvb,rm",
+			"value":"3gp,avi,mp4,m4v,mov,mpg,mpeg,mpe,mts,m2ts,ts,asf,3g2,divx,ogm,wmv,ogv,webm,vob,flv,f4v,mkv,rmvb,rm",
 			"display":"{{LNG['fileThumb.config.videoTypeLimit']}}",
 			"desc":"{{LNG['fileThumb.config.videoTypeLimitDesc']}}"
 		},

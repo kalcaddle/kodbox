@@ -173,7 +173,8 @@ class webdavPlugin extends PluginBase{
 			$logInfo = $this->dav->pathGet().';'.$this->dav->path;
 		}
 		// $logInfo .= get_caller_msg();
-		$this->log('end;['.http_response_code().'];'.$logInfo);
+		$httpCode = function_exists('http_response_code') ? http_response_code() : '';
+		$this->log('end;['.$httpCode.'];'.$logInfo);
 	}
 	
 	private function serverInfo($pick = ''){

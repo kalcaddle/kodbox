@@ -10,6 +10,8 @@
  * //patch文件更新: https://sabre.io/dav/http-patch/  curl请求传递contentType会丢失,暂不支持该情况
  */
 class PathDriverWebdav extends PathDriverBase {
+	private static $tempFiles = array();
+	private static $shutdownRegistered = false;
 	public function __construct($config) {
 		parent::__construct();
 		
@@ -113,21 +115,49 @@ class PathDriverWebdav extends PathDriverBase {
 	public function canWrite($path) {return $this->exist($path);}
 	public function getContent($file){return $this->fileSubstr($file, 0, -1);}
 	public function fileSubstr($file, $start, $length){
-		$start 		= $start ? $start : 0;
+		$start 		= $start ? intval($start) : 0;
+		$length 	= intval($length);
 		$end   		= $start + $length - 1;
 		$range 		= $length > 0 ? 'bytes='.$start.'-'.$end: '';
 
 		$tempFile 	= $this->tempFile();
+		$this->registerTempFile($tempFile);
 		$result 	= $this->dav->get($file,$tempFile,$range);
-		$content    = $result ? file_get_contents($tempFile):false;	
-		$this->tempFileRemve($tempFile);
+		$content    = ($result && is_file($tempFile)) ? $this->readTempSlice($tempFile,$start,$length,$this->dav->lastHttpCode) : false;
+		$this->cleanupTempFile($tempFile);
 		return $content;
+	}
+	// 远端忽略 Range 返回 200 时,临时文件是完整文件: 用 fseek/fread 只取需要的片段,避免整文件进内存;
+	private function readTempSlice($tempFile, $start, $length, $httpCode){
+		$fileSize = @filesize($tempFile);
+		if($fileSize === false){return false;}
+		if($fileSize === 0){return '';}
+		if($length <= 0){
+			return file_get_contents($tempFile);
+		}
+		$fp = @fopen($tempFile,'rb');
+		if(!$fp){return false;}
+		if($httpCode != 206 && $start > 0){
+			if($start >= $fileSize){@fclose($fp);return '';}
+			if(fseek($fp,$start) !== 0){@fclose($fp);return false;}
+		}
+		$data = '';
+		$remain = $length;
+		while($remain > 0 && !feof($fp)){
+			$chunk = fread($fp, min($remain, 1024*256));
+			if($chunk === false || $chunk === ''){break;}
+			$data .= $chunk;
+			$remain -= strlen($chunk);
+		}
+		@fclose($fp);
+		return $data;
 	}
 	
 	public function mkfile($path,$content='',$repeat = REPEAT_RENAME){
 		$tempFile = $this->tempFile('',$content);
+		$this->registerTempFile($tempFile);
 		$result   = $this->upload($path,$tempFile,false,$repeat);
-		$this->tempFileRemve($tempFile);
+		$this->cleanupTempFile($tempFile);
 		
 		// io 添加时检测; 根目录新建空文件则放过
 		if(trim($path,'/') == 'index.html' && !$content){return $this->getPathOuter('/index.html');}
@@ -226,9 +256,12 @@ class PathDriverWebdav extends PathDriverBase {
 		while($chunkIndex < $chunkCount){
 			$content  = IO::fileSubstr($localPath,$chunkIndex * $chunkSize,$chunkSize);
 			$tempFile = $this->tempFile('',$content);
+			$this->registerTempFile($tempFile);
 
 			$args = array('size'=>$totalSize,'chunkSize'=>$chunkSize,'chunks'=>$chunkCount,'chunk'=>$chunkIndex);
-			$result = $this->uploadSend($destPath,$tempFile,$args);$chunkIndex++;
+			$result = $this->uploadSend($destPath,$tempFile,$args);
+			$this->cleanupTempFile($tempFile);
+			$chunkIndex++;
 			if(!is_array($result['data'])) return array('code'=>false,'data'=>$result['error']);
 			if(!$result['data']['code']) return $result['data'];//有失败情况,则直接结束;
 		}
@@ -238,6 +271,29 @@ class PathDriverWebdav extends PathDriverBase {
 		$this->dav->setHeader('X-DAV-UPLOAD','kodbox');
 		$this->dav->setHeader('X-DAV-ARGS',base64_encode(json_encode($args)));
 		return $this->dav->put($destPath,$tempFile);
+	}
+	private function registerTempFile($tempFile){
+		if(!$tempFile){return;}
+		self::$tempFiles[$tempFile] = $this;
+		if(!self::$shutdownRegistered){
+			self::$shutdownRegistered = true;
+			register_shutdown_function(array(__CLASS__, 'shutdownCleanup'));
+		}
+	}
+	private function cleanupTempFile($tempFile){
+		if(!$tempFile){return;}
+		unset(self::$tempFiles[$tempFile]);
+		$this->tempFileRemve($tempFile);
+	}
+	public static function shutdownCleanup(){
+		foreach(self::$tempFiles as $tempFile => $driver){
+			unset(self::$tempFiles[$tempFile]);
+			if(is_object($driver) && method_exists($driver, 'tempFileRemve')){
+				$driver->tempFileRemve($tempFile);
+			}elseif(is_file($tempFile)){
+				@unlink($tempFile);
+			}
+		}
 	}
 
 	

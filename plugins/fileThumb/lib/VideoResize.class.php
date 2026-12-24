@@ -25,6 +25,7 @@ class videoResize {
 	const STATUS_ERROR		= 4;	//转换失败,ffmepg不存在等原因;
 	const STATUS_RUNNING	= 5;	//转换进行中;
 	const STATUS_LIMIT		= 6;	//任务数达到上限,忽略该任务.
+	private $ignoreReason 	= '';	//不满足转码条件时的提示原因;
 
 	public function start($plugin){
 		$path = $plugin->filePath($GLOBALS['in']['path']);
@@ -36,6 +37,7 @@ class videoResize {
 			$this->convertError($fileInfo['taskID'],-1);	// 清除上次转码失败缓存
 			if(Cache::get($fileInfo['taskID']) == 'error'){Cache::remove($fileInfo['taskID']);}
 		}
+		$this->ignoreReason = '';
 		$status  = $this->run($path,$fileInfo,$plugin);
 		if($status === true) return;
 		
@@ -54,7 +56,9 @@ class videoResize {
 				);
 				// if($_GET['play'] == '1'){IO::fileOut($sourcePath);exit;}
 				break;
-			case self::STATUS_IGNORE:$result['msg'] = LNG('fileThumb.video.STATUS_IGNORE');break;
+			case self::STATUS_IGNORE:
+				$result['msg'] = $this->ignoreReason ? $this->ignoreReason : LNG('fileThumb.video.STATUS_IGNORE');
+				break;
 			case self::STATUS_ERROR:$result['msg'] = $this->convertError($taskID);break;
 			case self::STATUS_RUNNING:
 				$result['msg']  = LNG('fileThumb.video.STATUS_RUNNING');
@@ -93,14 +97,20 @@ class videoResize {
 			if (!isset($fileInfo['fileInfoMore']['playtime'])) $fileInfo['fileInfoMore']['playtime'] = 0;
 		}
 		$pathDisplay = isset($fileInfo['pathDisplay']) ? $fileInfo['pathDisplay'] : $fileInfo['path'];
-		if( !$isVideo || 
-		    !is_array($fileInfo['fileInfoMore']) ||
-			!isset($fileInfo['fileInfoMore']['playtime']) ||
-			strstr($pathDisplay,'/systemPath/systemTemp/plugin/fileThumb/') ||
+		if(!$isVideo){
+			$this->ignoreReason = LNG('fileThumb.video.IGNORE_TYPE');
+		}else if(!is_array($fileInfo['fileInfoMore']) || !isset($fileInfo['fileInfoMore']['playtime'])){
+			$this->ignoreReason = LNG('fileThumb.video.IGNORE_INFO');
+		}else if(strstr($pathDisplay,'/systemPath/systemTemp/plugin/fileThumb/') ||
 			strstr($pathDisplay,'/tmp/fileThumb') ||
-			strstr($pathDisplay,TEMP_FILES) ||
-			($fileSizeMax > 0.01 && $fileInfo['size'] > 1024 * 1024 * 1024 * $fileSizeMax) ||
-			($fileSizeMin > 0.01 && $fileInfo['size'] < 1024 * 1024 * $fileSizeMin) ){
+			strstr($pathDisplay,TEMP_FILES)){
+			$this->ignoreReason = LNG('fileThumb.video.IGNORE_TEMP');
+		}else if($fileSizeMax > 0.01 && $fileInfo['size'] > 1024 * 1024 * 1024 * $fileSizeMax){
+			$this->ignoreReason = sprintf(LNG('fileThumb.video.IGNORE_SIZE_MAX'),$fileSizeMax);
+		}else if($fileSizeMin > 0.01 && $fileInfo['size'] < 1024 * 1024 * $fileSizeMin){
+			$this->ignoreReason = sprintf(LNG('fileThumb.video.IGNORE_SIZE_MIN'),$fileSizeMin);
+		}
+		if($this->ignoreReason !== ''){
 			return self::STATUS_IGNORE;
 		}
 		if($this->convertError($taskID)){return self::STATUS_ERROR;} // 上次转换失败缓存记录;
@@ -121,6 +131,7 @@ class videoResize {
 		if(!$localFile ){
 			Cache::set($taskID,'error',60);
 			$this->convertError($taskID,'localFile move error!'.'(3503)',60);
+			$this->ignoreReason = LNG('fileThumb.video.IGNORE_LOCAL');
 			return self::STATUS_IGNORE;
 		}
 		

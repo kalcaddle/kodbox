@@ -1,9 +1,22 @@
 kodReady.push(function(){
 	Events.bind('explorer.kodApp.before',function(appList){
+		// 开启视频转码时，合并 fileThumb 支持转码的格式，让这些格式可以用 DPlayer 打开
+		var extList = ("{{config.fileExt}}"+',').split(',');
+		var convert = _.get(G, 'fileThumbOption.videoConvert', {});
+		if(convert.enabled && convert.extensions){
+			extList = extList.concat(String(convert.extensions).split(','));
+		}
+		extList.push('magnet');
+		var extMap = {}, extArr = [];
+		_.each(extList,function(ext){
+			ext = $.trim(ext);
+			if(!ext || extMap[ext]){return;}
+			extMap[ext] = true;extArr.push(ext);
+		});
 		appList.push({
 			name:'{{package.id}}',
 			title:'{{package.name}}',
-			ext:"{{config.fileExt}}"+',magnet',
+			ext:extArr.join(','),
 			sort:"{{config.fileSort}}",
 			icon:'{{pluginHost}}static/images/icon.png',
 			callback:function(path,ext,name){

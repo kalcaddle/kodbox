@@ -4,6 +4,7 @@
  * webdav 客户端
  */
 class webdavClient {
+	public $lastHttpCode = 0;
 	public function __construct($options = array()) {
 		$this->options 	= $options;
 		$this->header  	= array();
@@ -194,25 +195,51 @@ class webdavClient {
 			});
 		}
 		
-		if($getFileInfo){$this->getFile($ch,$getFileInfo);}
-		if($putFileInfo){$this->putFile($ch,$putFileInfo);}
+		// 下载/上传使用本地临时文件; fopen 失败时直接报错,不再回落到 RETURNTRANSFER 把整文件读进内存;
+		$getFp = null;
+		if($getFileInfo){
+			$getFp = $this->getFile($ch,$getFileInfo);
+			if($getFp === false){
+				curl_progress_end($ch);
+				$this->header = array();
+				curl_close($ch);
+				$this->lastHttpCode = 0;
+				return $this->parseResult(0,'Open local temp file failed!',array());
+			}
+		}
+		$putFp = null;
+		if($putFileInfo){
+			$putFp = $this->putFile($ch,$putFileInfo);
+			if($putFp === false){
+				curl_progress_end($ch);
+				$this->header = array();
+				if(is_resource($getFp)){@fclose($getFp);}
+				curl_close($ch);
+				$this->lastHttpCode = 0;
+				return $this->parseResult(0,'Open upload file failed!',array());
+			}
+		}
 		curl_setopt($ch, CURLOPT_HTTPHEADER, $this->header);
 		$response = curl_exec($ch);curl_progress_end($ch,$response);
 		
 		$headerSize 	= curl_getinfo($ch,CURLINFO_HEADER_SIZE);
 		$responseInfo 	= curl_getinfo($ch);
-		$responseBody 	= substr($response, $headerSize);
-		$responseHeader = substr($response, 0, $headerSize);
-		$responseHeader = parse_headers($responseHeader);
+		$responseBody 	= is_string($response) ? substr($response, $headerSize) : '';
+		$responseHeader = is_string($response) ? substr($response, 0, $headerSize) : '';
+		$responseHeader = $responseHeader ? parse_headers($responseHeader) : array();
 		foreach($responseHeader as $k => $v){
 			$responseHeader[strtolower($k)] = $v;
 		}
 
 		$headerSet = $this->header;$this->header = array();
 		$code = $responseInfo['http_code'];
+		$this->lastHttpCode = intval($code);
+		if(is_resource($getFp)){@fclose($getFp);}
+		if(is_resource($putFp)){@fclose($putFp);}
 		if($code == 0){
 			$errorMessage = curl_error($ch);
 			$errorMessage = $errorMessage ? "\n".$errorMessage : 'Network error!';
+			curl_close($ch);
 			return $this->parseResult(0,$errorMessage,$responseInfo);
 		}
 
@@ -269,17 +296,19 @@ class webdavClient {
 		if(isset($fileInfo['range']) && $fileInfo['range']){
 			$this->setHeader('Range',$fileInfo['range']);
 		}
-		$fp = fopen($fileInfo['path'],'w+');
-		if(!$fp){return;}
+		$fp = @fopen($fileInfo['path'],'wb');
+		if(!$fp){return false;}
 		curl_setopt($curl, CURLOPT_HTTPGET,1);
 		curl_setopt($curl, CURLOPT_HEADER,0);//不输出头
+		curl_setopt($curl, CURLOPT_RETURNTRANSFER, 0);
 		curl_setopt($curl, CURLOPT_FILE, $fp);
 		curl_setopt($curl, CURLOPT_TIMEOUT,3600*10);
+		return $fp;
 	}
 	private function putFile($curl,$fileInfo){
 		if(!$fileInfo['path']){
 			curl_setopt($curl, CURLOPT_PUT,true);
-			return;
+			return null;
 		}
 		$path = $fileInfo['path'];
         /*
@@ -297,8 +326,10 @@ class webdavClient {
         curl_setopt($curl, CURLOPT_POSTFIELDS,$postData);
         */
 		
+		$fp = @fopen($path,'rb');
+		if(!$fp){return false;}
 		curl_setopt($curl, CURLOPT_PUT,true);
-		curl_setopt($curl, CURLOPT_INFILE,@fopen($path,'r'));
+		curl_setopt($curl, CURLOPT_INFILE,$fp);
 		curl_setopt($curl, CURLOPT_INFILESIZE,@filesize($path));
 		curl_setopt($curl, CURLOPT_TIMEOUT,3600*10);
 		if(class_exists('\CURLFile')){
@@ -306,6 +337,7 @@ class webdavClient {
 		}else if(defined('CURLOPT_SAFE_UPLOAD')) {
 			curl_setopt($curl, CURLOPT_SAFE_UPLOAD, false);
 		}
+		return $fp;
 	}
 	
 	// 请求前,设置上次保存的cookie;
