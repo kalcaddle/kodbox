@@ -31,7 +31,7 @@ class KodSSO{
 		$token 		= isset($_COOKIE[$keyCookie]) ? $_COOKIE[$keyCookie] : '';
 		$token 		= isset($_GET[$key]) ? $_GET[$key] : $token;
 		$userInfo 	= self::checkToken($appName,$host,$token);
-		if( $token && $userInfo){
+		if($token && is_array($userInfo) && isset($userInfo['userID'])){
 			if(isset($_GET[$key])){ // 首次登录成功跳转回来;
 				setcookie($keyCookie,$token, time()+3600*24,self::thisPathUrl(),false,false,true);
 				// 跳转到之前url; 去除url带入的token;
@@ -48,7 +48,7 @@ class KodSSO{
 	private static function checkToken($appName,$host,$token){
 		if(!$token) return false;
 		$timeStart = microtime(true);
-		$uri = 'user/sso/apiCheckToken&kodTokenApi='.$token.'&appName='.$appName;
+		$uri = 'user/sso/apiCheckToken&kodTokenApi='.rawurlencode($token).'&appName='.rawurlencode($appName);
 		$cacheKey  = 'kodsso_'.md5($uri);
 		$cacheData = self::cacheGet($cacheKey);
 		if(is_array($cacheData)){
